@@ -29,7 +29,8 @@ $page = min($page, $totalPages);
 
 $stmt = $db->prepare("
     SELECT u.id, u.name, u.username, u.is_active, u.last_seen,
-           (SELECT COUNT(*) FROM users_rooms WHERE user_id = u.id) AS room_count
+           (SELECT COUNT(*) FROM users_rooms WHERE user_id = u.id) AS room_count,
+           (SELECT COALESCE(SUM(file_size), 0) FROM messages WHERE user_id = u.id AND file_path IS NOT NULL) AS storage_used
     FROM users u
     $where
     ORDER BY u.created_at DESC, u.id DESC
@@ -43,7 +44,7 @@ $stmt->bindValue(':offset', ($page - 1) * ADMIN_USERS_PER_PAGE, PDO::PARAM_INT);
 $stmt->execute();
 $users = $stmt->fetchAll();
 
-adminPageStart('کاربران', 'users', false, '<a class="btn btn-primary" href="admin-create-user.php">' . icon('plus') . 'کاربر جدید</a>');
+adminPageStart('کاربران', 'users', false, '<a class="btn btn-secondary" href="admin-import-users.php">' . icon('list') . 'ورود از CSV</a><a class="btn btn-primary" href="admin-create-user.php">' . icon('plus') . 'کاربر جدید</a>');
 ?>
 <div class="card">
     <form method="GET" class="filters">
@@ -56,7 +57,7 @@ adminPageStart('کاربران', 'users', false, '<a class="btn btn-primary" hre
     <div class="table-wrap">
         <table class="responsive">
             <thead>
-                <tr><th>نام</th><th>نام کاربری</th><th>روم‌ها</th><th>آخرین فعالیت</th><th>وضعیت</th><th></th></tr>
+                <tr><th>نام</th><th>نام کاربری</th><th>روم‌ها</th><th>فضای فایل</th><th>آخرین فعالیت</th><th>وضعیت</th><th></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($users as $u): ?>
@@ -64,6 +65,7 @@ adminPageStart('کاربران', 'users', false, '<a class="btn btn-primary" hre
                     <td class="cell-main"><div class="person"><div class="avatar sm" style="background:<?php echo sanitize(getAvatarColor($u['name'])); ?>"><?php echo sanitize(getInitials($u['name'])); ?></div><?php echo sanitize($u['name']); ?></div></td>
                     <td class="ltr" data-label="نام کاربری"><?php echo sanitize($u['username']); ?></td>
                     <td data-label="روم‌ها"><?php echo (int)$u['room_count']; ?></td>
+                    <td data-label="فضای فایل"><?php echo sanitize(formatBytes((int)$u['storage_used'])); ?></td>
                     <td class="ltr" data-label="آخرین فعالیت"><?php echo $u['last_seen'] ? sanitize($u['last_seen']) : '-'; ?></td>
                     <td>
                         <?php if ($u['is_active']): ?>

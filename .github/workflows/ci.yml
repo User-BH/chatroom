@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mysql: ['mysql:8.4', 'mysql:9.7']
+        mysql: ['mysql:8.0', 'mysql:8.4', 'mysql:9.7']
     env:
       MYSQL_IMAGE: ${{ matrix.mysql }}
     steps:
@@ -32,6 +32,17 @@ jobs:
 
       - name: Lint PHP
         run: docker compose run --rm tests sh -c "find . -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null"
+
+      - name: Check shell scripts
+        run: bash -n deploy/install-ubuntu.sh
+
+      - name: Served JS still parses after stripping comments
+        run: |
+          mkdir -p /tmp/stripped/assets
+          cp -r assets/js assets/css /tmp/stripped/assets/ && cp sw.js /tmp/stripped/
+          docker compose run --rm -v /tmp/stripped:/tmp/stripped tests php deploy/strip-comments.php /tmp/stripped
+          for f in /tmp/stripped/assets/js/*.js /tmp/stripped/sw.js; do node --check "$f"; done
+          ! grep -n "^\s*//" /tmp/stripped/assets/js/*.js /tmp/stripped/sw.js
 
       - name: End-to-end tests
         run: docker compose run --rm tests

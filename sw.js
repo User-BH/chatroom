@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const CACHE_NAME = 'chatroom-static-v5';
+const CACHE_NAME = 'chatroom-static-v6';
 
 const STATIC_FILES = [
     'offline.html',
@@ -76,4 +76,20 @@ self.addEventListener('fetch', function (event) {
             return cached || network;
         }));
     }
+});
+
+// Notification click: focus an open chat window and ask it to open the room, or open a new window
+self.addEventListener('notificationclick', function (event) {
+    event.notification.close();
+    const data = event.notification.data || {};
+    const target = new URL(data.url || './', self.registration.scope).href;
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windows) {
+        for (const client of windows) {
+            if (client.url.indexOf(self.registration.scope) === 0) {
+                client.postMessage({ type: 'open-room', room: data.room });
+                return client.focus();
+            }
+        }
+        return self.clients.openWindow(target);
+    }));
 });

@@ -95,6 +95,8 @@ define('HEARTBEAT_INTERVAL', 30); // هر 30 ثانیه وضعیت به‌روز
 define('UPLOAD_DIR', rtrim(chatroomConfig('UPLOAD_DIR', __DIR__ . '/uploads'), '/\\') . '/');
 define('MAX_FILE_SIZE', chatroomConfig('MAX_FILE_SIZE', 10 * 1024 * 1024)); // 10 مگابایت
 define('UPLOAD_DAILY_QUOTA', chatroomConfig('UPLOAD_DAILY_QUOTA', 200 * 1024 * 1024)); // سهمیه روزانه هر کاربر
+// فضای کل فایل‌های هر کاربر؛ ادمین می‌تواند برای هر کاربر مقدار جدا بگذارد (0 یعنی بدون محدودیت)
+define('STORAGE_QUOTA_MB', chatroomConfig('STORAGE_QUOTA_MB', 1024));
 
 // ===================================================
 // تنظیمات پیام
@@ -109,6 +111,9 @@ define('RECEIPT_ROOM_LIMIT', chatroomConfig('RECEIPT_ROOM_LIMIT', 50));
 // صفر یعنی پیام‌ها حذف خودکار نمی‌شوند؛ هر روم می‌تواند مقدار خودش را داشته باشد
 define('MESSAGE_RETENTION_DAYS', chatroomConfig('MESSAGE_RETENTION_DAYS', 0));
 define('DELETED_MESSAGE_PURGE_DAYS', chatroomConfig('DELETED_MESSAGE_PURGE_DAYS', 30));
+define('MAX_FORWARD_MESSAGES', 50); // حداکثر پیام در یک فوروارد یا حذف گروهی
+define('TYPING_TTL', 6); // «در حال نوشتن» بدون تمدید پس از این چند ثانیه پاک می‌شود
+define('POLL_MAX_OPTIONS', 10);
 
 // ===================================================
 // تنظیمات SSE
@@ -123,7 +128,7 @@ define('SSE_ONLINE_INTERVAL', 15); // فاصله به‌روزرسانی تعد�
 // تنظیمات سایت
 // ===================================================
 // با هر تغییر CSS یا JS بالا برود تا مرورگر نسخه قدیمی را از حافظه نخواند
-define('UI_VERSION', '3.2');
+define('UI_VERSION', '3.3');
 define('SITE_NAME', chatroomConfig('SITE_NAME', 'چت روم امن'));
 define('TIMEZONE', 'Asia/Tehran');
 

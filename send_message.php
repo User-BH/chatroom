@@ -84,16 +84,11 @@ try {
     recordRoomEvent($roomId, 'message_new', $messageId, $userId);
 
     // پیام خود فرستنده خوانده‌شده حساب می‌شود
-    $stmt = $db->prepare("
-        UPDATE users_rooms
-        SET last_read_message_id = GREATEST(last_read_message_id, :id1),
-            last_delivered_message_id = GREATEST(last_delivered_message_id, :id2)
-        WHERE user_id = :user AND room_id = :room
-    ");
-    $stmt->execute([':id1' => $messageId, ':id2' => $messageId, ':user' => $userId, ':room' => $roomId]);
+    markOwnMessageRead($userId, $roomId, $messageId);
 
     $db->commit();
 
+    clearTyping($roomId, $userId);
     updateUserOnlineStatus($userId);
 
     jsonSuccess([

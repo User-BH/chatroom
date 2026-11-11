@@ -71,6 +71,11 @@ try {
     }
 
     $onlineUsers = getOnlineUsers($roomId);
+
+    // پیش‌نویس این روم و بی‌صدا بودن اعلان‌ها
+    $stmt = $db->prepare("SELECT draft_text, draft_reply_to FROM users_rooms WHERE user_id = :user AND room_id = :room");
+    $stmt->execute([':user' => $userId, ':room' => $roomId]);
+    $draftRow = $stmt->fetch() ?: ['draft_text' => null, 'draft_reply_to' => null];
     $stmt = $db->prepare("SELECT COUNT(*) FROM users_rooms WHERE room_id = :room");
     $stmt->execute([':room' => $roomId]);
 
@@ -88,7 +93,10 @@ try {
         'rooms' => getRoomList($userId),
         'member_count' => (int)$stmt->fetchColumn(),
         'online_users' => $onlineUsers,
-        'online_count' => count($onlineUsers)
+        'online_count' => count($onlineUsers),
+        'typing' => getTypingUsers($roomId, $userId),
+        'announcements' => getActiveAnnouncements($userId),
+        'draft' => $draftRow['draft_text'] !== null ? ['text' => $draftRow['draft_text'], 'reply_to' => $draftRow['draft_reply_to'] !== null ? (int)$draftRow['draft_reply_to'] : null] : null
     ]);
 
 } catch (PDOException $e) {

@@ -264,3 +264,21 @@ td.actions-cell { text-align: end; white-space: nowrap; }
     table.responsive td.ltr { direction: rtl; }
     table.responsive td.cell-main { grid-column: 1 / -1; }
 }
+
+/* ---------- ورود دومرحله‌ای، ورود گروهی و سهمیه ---------- */
+.link-btn { border: 0; background: transparent; color: var(--accent); padding: 0; font-size: inherit; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: .02em; }
+.steps { padding-inline-start: 20px; margin: 4px 0 16px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
+.totp-setup { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.totp-setup > div:last-child { flex: 1; min-width: 220px; }
+.qr-box { padding: 10px; background: #fff; border-radius: 12px; border: 1px solid var(--border); line-height: 0; }
+.qr-box svg { display: block; max-width: 100%; height: auto; }
+.recovery-codes { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.recovery-codes li { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-family: ui-monospace, Consolas, monospace; text-align: center; direction: ltr; }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin: 4px 0 14px; }
+.meter span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+tr.row-error td { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+pre.sample { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 8px 0 16px; font-size: 13.5px; white-space: pre-wrap; text-align: left; }
+textarea.credentials { width: 100%; margin: 8px 0 14px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); text-align: left; }
+.adm-top .btn + .btn { margin-inline-start: 8px; }

@@ -11,7 +11,7 @@ requireAdminLogin();
 $db = getDB();
 $userId = validatePositiveInt($_GET['id'] ?? 0);
 
-$stmt = $db->prepare("SELECT id, name, username, is_active FROM users WHERE id = :id");
+$stmt = $db->prepare("SELECT id, name, username, is_active, storage_quota_mb FROM users WHERE id = :id");
 $stmt->execute([':id' => $userId ?: 0]);
 $user = $stmt->fetch();
 
@@ -39,6 +39,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([':name' => $name, ':active' => $isActive, ':id' => $user['id']]);
             logSecurityEvent('user_updated', (int)$user['id'], $adminId, ['name' => $name, 'is_active' => $isActive]);
             setFlash('success', 'اطلاعات کاربر ذخیره شد.');
+        }
+    } elseif ($action === 'quota') {
+        $quota = trim(postString('storage_quota_mb'));
+        if ($quota !== '' && (!ctype_digit($quota) || (int)$quota > 1048576)) {
+            setFlash('error', 'سهمیه باید عدد مگابایت (0 برای بدون محدودیت) یا خالی باشد.');
+        } else {
+            $value = $quota === '' ? null : (int)$quota;
+            $stmt = $db->prepare("UPDATE users SET storage_quota_mb = :quota WHERE id = :id");
+            $stmt->execute([':quota' => $value, ':id' => $user['id']]);
+            logSecurityEvent('user_quota_updated', (int)$user['id'], $adminId, ['storage_quota_mb' => $value]);
+            setFlash('success', 'سهمیه فضای فایل ذخیره شد.');
         }
     } elseif ($action === 'password') {
         $password = postString('password');
@@ -82,6 +93,28 @@ adminPageStart('ویرایش کاربر', 'users', true);
             <label for="is_active">حساب فعال باشد</label>
         </div>
         <button type="submit" class="btn btn-primary">ذخیره</button>
+    </form>
+</div>
+
+<?php
+$usage = getUserStorageUsage((int)$user['id']);
+$quotaBytes = getUserStorageQuota((int)$user['id']);
+?>
+<div class="card">
+    <h2>فضای فایل</h2>
+    <p class="muted-text">استفاده‌شده: <?php echo sanitize(formatBytes($usage)); ?> از <?php echo $quotaBytes > 0 ? sanitize(formatBytes($quotaBytes)) : 'بدون محدودیت'; ?></p>
+    <?php if ($quotaBytes > 0): ?>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?php echo min(100, (int)round($usage * 100 / $quotaBytes)); ?>"><span style="width:<?php echo min(100, round($usage * 100 / $quotaBytes, 1)); ?>%"></span></div>
+    <?php endif; ?>
+    <form method="POST">
+        <?php echo csrfField(); ?>
+        <input type="hidden" name="action" value="quota">
+        <div class="form-group">
+            <label for="storage_quota_mb">سهمیه (مگابایت)</label>
+            <input type="number" id="storage_quota_mb" name="storage_quota_mb" min="0" max="1048576" value="<?php echo $user['storage_quota_mb'] === null ? '' : (int)$user['storage_quota_mb']; ?>" placeholder="پیش‌فرض سامانه: <?php echo (int)STORAGE_QUOTA_MB; ?>">
+            <small class="muted-text">خالی: پیش‌فرض سامانه، 0: بدون محدودیت</small>
+        </div>
+        <button type="submit" class="btn btn-secondary">ذخیره سهمیه</button>
     </form>
 </div>
 

@@ -1,5 +1,7 @@
 *.woff2 binary
 *.png binary
+# bash با CRLF اجرا نمی‌شود
+*.sh text eol=lf
 
 # این‌ها وارد بسته انتشار نمی‌شوند
 /tests export-ignore

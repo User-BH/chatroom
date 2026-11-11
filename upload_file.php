@@ -54,6 +54,11 @@ try {
         jsonError('سهمیه آپلود روزانه شما تمام شده است.', 429);
     }
 
+    // فضای کل؛ با حذف پیام‌ها و پاکسازی نهایی آزاد می‌شود
+    if (exceedsStorageQuota($userId, (int)$file['size'])) {
+        jsonError('فضای ذخیره فایل شما پر شده است. با مدیر سامانه تماس بگیرید.', 413);
+    }
+
     // ایجاد پوشه آپلود اگر وجود ندارد
     $subDir = date('Y/m/');
     $uploadDir = UPLOAD_DIR . $subDir;
@@ -96,15 +101,11 @@ try {
     saveMessageMentions($messageId, $roomId, $caption);
     recordRoomEvent($roomId, 'message_new', $messageId, $userId);
 
-    $stmt = $db->prepare("
-        UPDATE users_rooms
-        SET last_read_message_id = GREATEST(last_read_message_id, :id1),
-            last_delivered_message_id = GREATEST(last_delivered_message_id, :id2)
-        WHERE user_id = :user AND room_id = :room
-    ");
-    $stmt->execute([':id1' => $messageId, ':id2' => $messageId, ':user' => $userId, ':room' => $roomId]);
+    markOwnMessageRead($userId, $roomId, $messageId);
 
     $db->commit();
+
+    clearTyping($roomId, $userId);
 
     jsonSuccess([
         'message_id' => $messageId,

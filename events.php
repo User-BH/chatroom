@@ -56,35 +56,41 @@ $startedAt = hrtime(true) / 1e9;
 $lastOnlineUpdate = null;
 $lastSignal = null;
 $recheckTicks = 0;
+$lastTyping = '[]';
 
 while ((hrtime(true) / 1e9) - $startedAt < SSE_MAX_SECONDS && !connection_aborted()) {
     $now = hrtime(true) / 1e9;
     $signal = eventSignal();
-    
+
     // دقت زمان فایل یک ثانیه است و سیگنال ممکن است پیش از commit لمس شده باشد؛
     // پس از هر تغییر چند بار دیگر هم بررسی می‌شود تا رویدادی جا نماند
     if ($signal === false || $signal !== $lastSignal) {
         $lastSignal = $signal;
         $recheckTicks = 3;
     }
-    
+
     $onlineDue = $lastOnlineUpdate === null || $now - $lastOnlineUpdate >= SSE_ONLINE_INTERVAL;
-    
-    if ($recheckTicks > 0 || $onlineDue) {
+
+    // تا وقتی کسی در حال نوشتن است هر ثانیه بررسی می‌شود تا پایان آن هم برسد
+    $typingActive = $lastTyping !== '[]';
+
+    if ($recheckTicks > 0 || $onlineDue || $typingActive) {
         $recheckTicks = max(0, $recheckTicks - 1);
         $hasEvents = latestEventId() > $cursor;
-        if ($hasEvents || $onlineDue) {
+        $typing = json_encode(getTypingUsers($roomId, $userId));
+        if ($hasEvents || $onlineDue || $typing !== $lastTyping) {
             $payload = buildSyncPayload($userId, $roomId, $access['membership'], $cursor);
             $cursor = (int)$payload['cursor'];
             $lastOnlineUpdate = $now;
+            $lastTyping = json_encode($payload['typing']);
             sendSyncEvent($payload);
         }
         Database::disconnect();
     }
-    
+
     // خط توضیح تا قطع شدن اتصال کشف شود و پروکسی آن را نبندد
     echo ": keep-alive\n\n";
     flush();
-    
+
     sleep(SSE_POLL_SECONDS);
 }

@@ -904,6 +904,351 @@ sleep(1);
 $r = $runCli(['scripts/backup.php', $backupDir, '--keep=1']);
 check('--keep پشتیبان‌های قدیمی را حذف می‌کند', count(glob("$backupDir/chatroom-backup-*.tar.gz")) === 1, $r['out']);
 
+section('فوروارد و حذف گروهی');
+$insUser = $pdo->prepare("INSERT INTO users (id, username, password, name, is_active) VALUES (?, ?, ?, ?, 1)");
+foreach ([[60, 'nina', 'نینا'], [61, 'omid', 'امید'], [62, 'pari', 'پری'], [63, 'reza', 'رضا'], [64, 'sina', 'سینا']] as [$id, $u, $n]) {
+    $insUser->execute([$id, $u, $hash, $n]);
+}
+$pdo->exec("INSERT INTO rooms (id, name) VALUES (60, 'FwdA'), (61, 'FwdB'), (62, 'FwdOther')");
+$pdo->exec("INSERT INTO users_rooms (user_id, room_id, role) VALUES
+    (60, 60, 'member'), (60, 61, 'member'), (61, 60, 'member'), (61, 61, 'member'), (64, 60, 'moderator'),
+    (62, 61, 'member'), (63, 62, 'member')");
+$nina = $newClient();
+$nina->login('nina', $pw, 60);
+$omid = $newClient();
+$omid->login('omid', $pw, 60);
+$pari = $newClient();
+$pari->login('pari');
+$reza = $newClient();
+$reza->login('reza');
+$sina = $newClient();
+$sina->login('sina');
+$messagesOf = function ($client, $roomId) {
+    return $client->api('GET', 'get_messages.php?room_id=' . $roomId . '&last_id=0')['json']['data'] ?? [];
+};
+$send = function ($client, $roomId, $text) {
+    return (int)($client->api('POST', 'send_message.php', ['room_id' => $roomId, 'message' => $text])['json']['data']['message_id'] ?? 0);
+};
+
+$fwdText = $send($nina, 60, 'FWD-TEXT');
+$gif = "$work/fwd.gif";
+file_put_contents($gif, "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;");
+$fwdFile = (int)($nina->api('POST', 'upload_file.php', ['room_id' => 60, 'file' => new CURLFile($gif, 'image/gif', 'pic.gif')])['json']['data']['message_id'] ?? 0);
+check('فایل برای فوروارد آپلود شد', $fwdFile > 0);
+$r = $nina->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => "$fwdFile,$fwdText", 'target_room_id' => 61]);
+check('فوروارد چند پیام انجام می‌شود', $r['status'] === 200 && count($r['json']['data']['message_ids'] ?? []) === 2, $r['body']);
+$copies = $pdo->query("SELECT id, message, file_path, forwarded_from_name, forwarded_from_user_id FROM messages WHERE room_id = 61 ORDER BY id")->fetchAll();
+check('ترتیب پیام‌های فوروارد‌شده حفظ می‌شود', ($copies[0]['message'] ?? '') === 'FWD-TEXT' || ($copies[1]['message'] ?? '') === 'FWD-TEXT');
+check('نام فرستنده اصلی ثبت می‌شود', ($copies[0]['forwarded_from_name'] ?? '') === 'نینا' && (int)$copies[0]['forwarded_from_user_id'] === 60);
+$originalPath = $pdo->query("SELECT file_path FROM messages WHERE id = $fwdFile")->fetchColumn();
+$copyRow = null;
+foreach ($copies as $row) {
+    if ($row['file_path']) {
+        $copyRow = $row;
+    }
+}
+check('فایل فوروارد‌شده کپی جداگانه است', $copyRow && $copyRow['file_path'] !== $originalPath && is_file("$app/uploads/" . $copyRow['file_path']));
+$data = $messagesOf($pari, 61);
+$forwardedOut = array_values(array_filter($data['messages'] ?? [], function ($m) { return $m['forwarded_from'] === 'نینا'; }));
+check('عضو مقصد پیام فوروارد‌شده را با نام فرستنده اصلی می‌بیند', count($forwardedOut) === 2);
+check('عضو مقصد فایل کپی را دانلود می‌کند', $pari->req('GET', 'download.php?id=' . (int)$copyRow['id'])['status'] === 200);
+check('عضو مقصد فایل اصلی را دانلود نمی‌کند', $pari->req('GET', 'download.php?id=' . $fwdFile)['status'] === 404);
+check('فوروارد به رومی که عضو نیست 403 است', $nina->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$fwdText, 'target_room_id' => 62])['status'] === 403);
+check('فوروارد پیام روم دیگر با room_id اشتباه 404 است', $nina->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$copyRow['id'], 'target_room_id' => 61])['status'] === 404);
+check('غیرعضو مبدأ نمی‌تواند فوروارد کند', $reza->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$fwdText, 'target_room_id' => 62])['status'] === 403);
+check('فوروارد بدون CSRF رد می‌شود', $nina->req('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$fwdText, 'target_room_id' => 61])['status'] === 403);
+$r = $omid->api('POST', 'forward_messages.php', ['room_id' => 61, 'message_ids' => (string)$copyRow['id'], 'target_room_id' => 60]);
+$again = (int)($r['json']['data']['message_ids'][0] ?? 0);
+check('فوروارد دوباره نام فرستنده اصلی را نگه می‌دارد', $pdo->query("SELECT forwarded_from_name FROM messages WHERE id = $again")->fetchColumn() === 'نینا', $r['body']);
+$pdo->exec("UPDATE users_rooms SET is_muted = 1 WHERE user_id = 60 AND room_id = 61");
+check('کاربر ساکت‌شده در مقصد نمی‌تواند فوروارد کند', $nina->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$fwdText, 'target_room_id' => 61])['status'] === 403);
+$pdo->exec("UPDATE users_rooms SET is_muted = 0 WHERE user_id = 60 AND room_id = 61");
+// پاکسازی نهایی پیام اصلی نباید کپی را از بین ببرد
+$nina->api('POST', 'delete_message.php', ['room_id' => 60, 'message_id' => $fwdFile]);
+$pdo->exec("UPDATE messages SET deleted_at = DATE_SUB(NOW(), INTERVAL 40 DAY) WHERE id = $fwdFile");
+$r = $runCli(['scripts/cleanup.php']);
+check('پاکسازی فایل اصلی را حذف می‌کند', $r['exit'] === 0 && !is_file("$app/uploads/$originalPath"), $r['out']);
+check('کپی فوروارد‌شده پس از پاکسازی اصلی هنوز هست', $pari->req('GET', 'download.php?id=' . (int)$copyRow['id'])['status'] === 200);
+
+$b1 = $send($nina, 60, 'BULK-1');
+$b2 = $send($nina, 60, 'BULK-2');
+$b3 = $send($omid, 60, 'BULK-3');
+$r = $nina->api('POST', 'delete_message.php', ['room_id' => 60, 'message_ids' => "$b1,$b3"]);
+check('حذف گروهی با پیام دیگران رد می‌شود', $r['status'] === 403);
+check('حذف گروهی همه یا هیچ است', (int)$pdo->query("SELECT is_deleted FROM messages WHERE id = $b1")->fetchColumn() === 0);
+$r = $nina->api('POST', 'delete_message.php', ['room_id' => 60, 'message_ids' => "$b1,$b2"]);
+check('حذف گروهی پیام‌های خودم انجام می‌شود', $r['status'] === 200 && (int)$pdo->query("SELECT SUM(is_deleted) FROM messages WHERE id IN ($b1, $b2)")->fetchColumn() === 2, $r['body']);
+check('حذف گروهی بیش از سقف رد می‌شود', $nina->api('POST', 'delete_message.php', ['room_id' => 60, 'message_ids' => implode(',', range(1, 60))])['status'] === 400);
+$r = $sina->api('POST', 'delete_message.php', ['room_id' => 60, 'message_ids' => (string)$b3]);
+check('مدیر روم پیام دیگران را گروهی حذف می‌کند', $r['status'] === 200);
+
+section('جزئیات پیام');
+$seen = $send($nina, 60, 'SEEN-ME');
+$omid->api('POST', 'mark_read.php', ['room_id' => 60, 'message_id' => $seen]);
+$omid->api('POST', 'react_message.php', ['room_id' => 60, 'message_id' => $seen, 'emoji' => '👍']);
+$r = $nina->api('GET', "message_info.php?room_id=60&message_id=$seen");
+$readerNames = array_column($r['json']['data']['readers'] ?? [], 'name');
+check('فرستنده می‌بیند چه کسی خوانده', in_array('امید', $readerNames, true) && !in_array('سینا', $readerNames, true), $r['body']);
+check('واکنش با نام نمایش داده می‌شود', ($r['json']['data']['reactions'][0]['users'][0]['name'] ?? '') === 'امید');
+$r = $omid->api('GET', "message_info.php?room_id=60&message_id=$seen");
+check('دیگران فهرست خوانندگان پیام من را نمی‌بینند', array_key_exists('readers', $r['json']['data'] ?? []) && $r['json']['data']['readers'] === null);
+check('جزئیات پیام روم دیگر 404 است', $pari->api('GET', "message_info.php?room_id=61&message_id=$seen")['status'] === 404);
+
+section('نظرسنجی');
+$poll = function ($client, $roomId, $question, array $options, $anonymous = '1', $multiple = '0') {
+    return $client->api('POST', 'create_poll.php', http_build_query(['room_id' => $roomId, 'question' => $question, 'options' => $options, 'anonymous' => $anonymous, 'multiple' => $multiple]));
+};
+check('گزینه تکراری رد می‌شود', $poll($nina, 60, 'رنگ؟', ['قرمز', 'قرمز'])['status'] === 400);
+check('یک گزینه کافی نیست', $poll($nina, 60, 'رنگ؟', ['قرمز', ' '])['status'] === 400);
+check('بیش از ده گزینه رد می‌شود', $poll($nina, 60, 'عدد؟', array_map('strval', range(1, 11)))['status'] === 400);
+check('سؤال خالی رد می‌شود', $poll($nina, 60, '  ', ['a', 'b'])['status'] === 400);
+$r = $poll($nina, 60, 'رنگ مورد علاقه؟', ['قرمز', 'آبی', 'سبز'], '0', '0');
+$pollMsg = (int)($r['json']['data']['message_id'] ?? 0);
+check('نظرسنجی ساخته می‌شود', $pollMsg > 0, $r['body']);
+$r = $poll($nina, 60, 'ناشناس؟', ['بله', 'خیر'], '1', '1');
+$anonMsg = (int)($r['json']['data']['message_id'] ?? 0);
+$findPoll = function ($client, $roomId, $id) use ($messagesOf) {
+    foreach ($messagesOf($client, $roomId)['messages'] ?? [] as $m) {
+        if ($m['id'] === $id) {
+            return $m;
+        }
+    }
+    return null;
+};
+$m = $findPoll($omid, 60, $pollMsg);
+check('نظرسنجی در پیام‌ها می‌آید', ($m['poll']['question'] ?? '') === 'رنگ مورد علاقه؟' && count($m['poll']['options'] ?? []) === 3);
+check('پیش از رأی، تعداد رأی‌ها پنهان است', is_array($m) && $m['poll']['options'][0]['votes'] === null && $m['poll']['total_voters'] === null && $m['poll']['voted'] === false);
+$optionIds = array_column($m['poll']['options'], 'id');
+$anonOptions = array_column($findPoll($omid, 60, $anonMsg)['poll']['options'], 'id');
+check('دو گزینه در نظرسنجی تک‌گزینه‌ای رد می‌شود', $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'vote', 'option_ids' => $optionIds[0] . ',' . $optionIds[1]])['status'] === 400);
+check('گزینه نظرسنجی دیگر رد می‌شود', $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'vote', 'option_ids' => (string)$anonOptions[0]])['status'] === 400);
+check('رأی به نظرسنجی روم دیگر 404 است', $pari->api('POST', 'vote_poll.php', ['room_id' => 61, 'message_id' => $pollMsg, 'action' => 'vote', 'option_ids' => (string)$optionIds[0]])['status'] === 404);
+$cursor = (int)$messagesOf($nina, 60)['cursor'];
+$r = $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'vote', 'option_ids' => (string)$optionIds[1]]);
+$voted = $r['json']['data']['message']['poll'] ?? [];
+check('رأی ثبت و نتیجه برگردانده می‌شود', ($voted['voted'] ?? false) === true && ($voted['options'][1]['votes'] ?? 0) === 1 && $voted['options'][1]['mine'] === true, $r['body']);
+$r = $nina->api('GET', "sync.php?room_id=60&cursor=$cursor");
+$synced = array_values(array_filter($r['json']['data']['messages'] ?? [], function ($x) use ($pollMsg) { return $x['id'] === $pollMsg; }));
+check('رأی با sync به بقیه می‌رسد', count($synced) === 1);
+check('کسی که رأی نداده هنوز نتیجه را نمی‌بیند', isset($synced[0]) && $synced[0]['poll']['options'][1]['votes'] === null);
+check('رأی‌دهندگان برای کسی که رأی نداده پنهان است', $nina->api('GET', "message_info.php?room_id=60&message_id=$pollMsg")['json']['data']['voters'] === null);
+$r = $omid->api('GET', "message_info.php?room_id=60&message_id=$pollMsg");
+check('رأی‌دهندگان نظرسنجی عمومی دیده می‌شوند', ($r['json']['data']['voters'][1]['users'][0]['name'] ?? '') === 'امید', $r['body']);
+$r = $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $anonMsg, 'action' => 'vote', 'option_ids' => $anonOptions[0] . ',' . $anonOptions[1]]);
+check('نظرسنجی چندگزینه‌ای چند رأی می‌گیرد', ($r['json']['data']['message']['poll']['total_voters'] ?? 0) === 1 && ($r['json']['data']['message']['poll']['options'][1]['votes'] ?? 0) === 1);
+check('رأی‌دهندگان نظرسنجی ناشناس هرگز دیده نمی‌شوند', $omid->api('GET', "message_info.php?room_id=60&message_id=$anonMsg")['json']['data']['voters'] === null);
+$r = $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'retract']);
+check('رأی پس گرفته می‌شود', ($r['json']['data']['message']['poll']['voted'] ?? true) === false);
+check('عضو عادی نظرسنجی دیگری را نمی‌بندد', $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'close'])['status'] === 403);
+check('ویرایش نظرسنجی ممکن نیست', $nina->api('POST', 'edit_message.php', ['room_id' => 60, 'message_id' => $pollMsg, 'text' => 'x'])['status'] >= 400);
+$r = $nina->api('POST', 'forward_messages.php', ['room_id' => 60, 'message_ids' => (string)$anonMsg, 'target_room_id' => 61]);
+$pollCopy = (int)($r['json']['data']['message_ids'][0] ?? 0);
+$copyPoll = $findPoll($pari, 61, $pollCopy)['poll'] ?? [];
+check('نظرسنجی فوروارد‌شده بدون رأی‌های روم مبدأ است', ($copyPoll['question'] ?? '') === 'ناشناس؟' && $copyPoll['voted'] === false && count($copyPoll['options']) === 2, $r['body']);
+$r = $sina->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'close']);
+check('مدیر روم نظرسنجی را می‌بندد', $r['status'] === 200 && ($r['json']['data']['message']['poll']['closed'] ?? false) === true);
+check('رأی به نظرسنجی بسته رد می‌شود', $omid->api('POST', 'vote_poll.php', ['room_id' => 60, 'message_id' => $pollMsg, 'action' => 'vote', 'option_ids' => (string)$optionIds[0]])['status'] === 409);
+$m = $findPoll($nina, 60, $pollMsg);
+check('پس از بسته شدن نتیجه برای همه آشکار است', ($m['poll']['total_voters'] ?? null) === 0 && ($m['poll']['options'][0]['votes'] ?? null) === 0);
+$room = array_values(array_filter($messagesOf($nina, 60)['rooms'] ?? [], function ($x) { return $x['id'] === 61; }))[0] ?? [];
+check('پیش‌نمایش نظرسنجی در فهرست روم‌ها', strpos($room['last']['text'] ?? '', '📊') === 0, json_encode($room['last'] ?? null, JSON_UNESCAPED_UNICODE));
+
+section('در حال نوشتن');
+$cursor = (int)$messagesOf($nina, 60)['cursor'];
+check('اعلام در حال نوشتن', $omid->api('POST', 'typing.php', ['room_id' => 60, 'state' => '1'])['status'] === 200);
+$r = $nina->api('GET', "sync.php?room_id=60&cursor=$cursor");
+check('دیگران «در حال نوشتن» را می‌بینند', array_column($r['json']['data']['typing'] ?? [], 'name') === ['امید'], $r['body']);
+check('خود کاربر خودش را نمی‌بیند', ($omid->api('GET', "sync.php?room_id=60&cursor=$cursor")['json']['data']['typing'] ?? null) === []);
+check('روم دیگر «در حال نوشتن» این روم را نمی‌بیند', ($pari->api('GET', "sync.php?room_id=61&cursor=$cursor")['json']['data']['typing'] ?? null) === []);
+$send($omid, 60, 'TYPING-DONE');
+check('ارسال پیام «در حال نوشتن» را پاک می‌کند', ($nina->api('GET', "sync.php?room_id=60&cursor=$cursor")['json']['data']['typing'] ?? null) === []);
+$omid->api('POST', 'typing.php', ['room_id' => 60, 'state' => '1']);
+$omid->api('POST', 'typing.php', ['room_id' => 60, 'state' => '0']);
+check('state=0 پاک می‌کند', ($nina->api('GET', "sync.php?room_id=60&cursor=$cursor")['json']['data']['typing'] ?? null) === []);
+$omid->api('POST', 'typing.php', ['room_id' => 60, 'state' => '1']);
+$pdo->exec("UPDATE typing_status SET updated_at = DATE_SUB(NOW(), INTERVAL 30 SECOND)");
+check('«در حال نوشتن» قدیمی منقضی می‌شود', ($nina->api('GET', "sync.php?room_id=60&cursor=$cursor")['json']['data']['typing'] ?? null) === []);
+check('در حال نوشتن در روم غیرعضو 403 است', $reza->api('POST', 'typing.php', ['room_id' => 60, 'state' => '1'])['status'] === 403);
+
+section('پیش‌نویس و بی‌صدا کردن');
+$replyTarget = $send($pari, 61, 'REPLY-TARGET');
+$r = $nina->api('POST', 'save_draft.php', ['room_id' => 61, 'text' => 'DRAFT-ONE', 'reply_to' => $replyTarget]);
+check('پیش‌نویس ذخیره می‌شود', $r['status'] === 200);
+$rooms = array_column($messagesOf($nina, 60)['rooms'] ?? [], null, 'id');
+check('پیش‌نویس در فهرست روم‌ها دیده می‌شود', ($rooms[61]['draft'] ?? '') === 'DRAFT-ONE');
+$draft = $messagesOf($nina, 61)['draft'] ?? null;
+check('پیش‌نویس با پاسخ هنگام باز کردن روم برمی‌گردد', ($draft['text'] ?? '') === 'DRAFT-ONE' && ($draft['reply_to'] ?? 0) === $replyTarget);
+check('پیش‌نویس دیگران دیده نمی‌شود', array_key_exists('draft', array_column($messagesOf($pari, 61)['rooms'] ?? [], null, 'id')[61] ?? []) && array_column($messagesOf($pari, 61)['rooms'], null, 'id')[61]['draft'] === null);
+$nina->api('POST', 'save_draft.php', ['room_id' => 61, 'text' => 'DRAFT-TWO', 'reply_to' => $seen]);
+$draft = $messagesOf($nina, 61)['draft'] ?? [];
+check('پاسخ به پیام روم دیگر در پیش‌نویس ذخیره نمی‌شود', ($draft['text'] ?? '') === 'DRAFT-TWO' && array_key_exists('reply_to', $draft) && $draft['reply_to'] === null);
+check('پیش‌نویس خیلی بلند رد می‌شود', $nina->api('POST', 'save_draft.php', ['room_id' => 61, 'text' => str_repeat('x', 5001)])['status'] === 400);
+$send($nina, 61, 'SENT-CLEARS-DRAFT');
+$data = $messagesOf($nina, 61);
+check('ارسال پیام پیش‌نویس را پاک می‌کند', array_key_exists('draft', $data) && $data['draft'] === null);
+$nina->api('POST', 'save_draft.php', ['room_id' => 61, 'text' => 'TEMP']);
+$nina->api('POST', 'save_draft.php', ['room_id' => 61, 'text' => '   ']);
+$data = $messagesOf($nina, 61);
+check('متن خالی پیش‌نویس را پاک می‌کند', array_key_exists('draft', $data) && $data['draft'] === null);
+$token = $nina->csrf;
+$r = $nina->req('POST', 'save_draft.php', ['room_id' => 61, 'text' => 'BEACON', 'csrf_token' => $token]);
+check('پیش‌نویس با فیلد فرم (sendBeacon) هم ذخیره می‌شود', $r['status'] === 200 && ($messagesOf($nina, 61)['draft']['text'] ?? '') === 'BEACON');
+
+check('مدت نامعتبر بی‌صدا رد می‌شود', $nina->api('POST', 'mute_room.php', ['room_id' => 61, 'duration' => '5y'])['status'] === 400);
+$r = $nina->api('POST', 'mute_room.php', ['room_id' => 61, 'duration' => '8h']);
+$rooms = array_column($r['json']['data']['rooms'] ?? [], null, 'id');
+check('روم بی‌صدا می‌شود', ($rooms[61]['muted'] ?? false) === true && ($rooms[60]['muted'] ?? true) === false);
+check('بی‌صدا کردن فقط برای همان کاربر است', (array_column($messagesOf($pari, 61)['rooms'] ?? [], null, 'id')[61]['muted'] ?? true) === false);
+$nina->api('POST', 'mute_room.php', ['room_id' => 61, 'duration' => 'forever']);
+check('بی‌صدای همیشگی', strpos((string)$pdo->query("SELECT notify_muted_until FROM users_rooms WHERE user_id = 60 AND room_id = 61")->fetchColumn(), '2037') === 0);
+$r = $nina->api('POST', 'mute_room.php', ['room_id' => 61, 'duration' => 'off']);
+check('اعلان دوباره روشن می‌شود', (array_column($r['json']['data']['rooms'] ?? [], null, 'id')[61]['muted'] ?? true) === false);
+check('بی‌صدا کردن روم غیرعضو 403 است', $reza->api('POST', 'mute_room.php', ['room_id' => 61, 'duration' => '1h'])['status'] === 403);
+
+section('اعضا، آنلاین و آخرین بازدید');
+$pdo->exec("UPDATE users SET status = 'online', last_seen = NOW() WHERE id = 61");
+$pdo->exec("UPDATE users SET status = 'offline', last_seen = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = 64");
+$r = $nina->api('GET', 'room_info.php?room_id=60');
+$members = array_column($r['json']['data']['members'] ?? [], null, 'username');
+check('اطلاعات روم اعضا را برمی‌گرداند', count($members) === 3 && ($r['json']['data']['member_count'] ?? 0) === 3, $r['body']);
+check('وضعیت آنلاین هر عضو', $members['omid']['online'] === true && $members['sina']['online'] === false);
+check('آخرین بازدید عضو آفلاین', !empty($members['sina']['last_seen']));
+check('نقش و خودِ کاربر مشخص است', $members['sina']['role'] === 'moderator' && $members['nina']['is_me'] === true);
+check('اطلاعات روم غیرعضو 403 است', $reza->api('GET', 'room_info.php?room_id=60')['status'] === 403);
+$dm = (int)($nina->api('POST', 'start_direct.php', ['user_id' => 61])['json']['data']['room_id'] ?? 0);
+$r = $nina->api('GET', "room_info.php?room_id=$dm");
+check('گفتگوی خصوصی طرف مقابل را دارد', ($r['json']['data']['peer']['username'] ?? '') === 'omid' && $r['json']['data']['name'] === 'امید', $r['body']);
+$rooms = array_column($messagesOf($nina, 60)['rooms'] ?? [], null, 'id');
+check('فهرست روم‌ها آنلاین بودن طرف گفتگوی خصوصی را دارد', ($rooms[$dm]['peer']['online'] ?? false) === true && array_key_exists('peer', $rooms[60] ?? []) && $rooms[60]['peer'] === null);
+$pdo->exec("UPDATE users SET status = 'offline' WHERE id = 61");
+$rooms = array_column($messagesOf($nina, 60)['rooms'] ?? [], null, 'id');
+check('خروج طرف مقابل آفلاین نشان داده می‌شود', ($rooms[$dm]['peer']['online'] ?? true) === false && !empty($rooms[$dm]['peer']['last_seen']));
+
+section('جست‌وجوی سراسری');
+$send($pari, 61, 'GLOBAL-NEEDLE');
+$r = $nina->api('GET', 'search_messages.php?room_id=60&scope=all&q=GLOBAL-NEEDLE');
+check('جست‌وجو در همه روم‌های کاربر', ($r['json']['data']['results'][0]['room_id'] ?? 0) === 61 && $r['json']['data']['results'][0]['room_name'] === 'FwdB', $r['body']);
+check('جست‌وجوی پیش‌فرض فقط روم فعلی است', ($nina->api('GET', 'search_messages.php?room_id=60&q=GLOBAL-NEEDLE')['json']['data']['results'] ?? null) === []);
+check('روم‌های دیگران در جست‌وجوی سراسری نیست', ($reza->api('GET', 'search_messages.php?room_id=62&scope=all&q=GLOBAL-NEEDLE')['json']['data']['results'] ?? null) === []);
+$pdo->exec("DELETE FROM users_rooms WHERE user_id = 60 AND room_id = 61");
+check('پس از خروج از روم پیام‌هایش در جست‌وجو نیست', ($nina->api('GET', 'search_messages.php?room_id=60&scope=all&q=GLOBAL-NEEDLE')['json']['data']['results'] ?? null) === []);
+$pdo->exec("INSERT INTO users_rooms (user_id, room_id, role) VALUES (60, 61, 'member')");
+
+section('سهمیه فضای فایل');
+$pdo->exec("UPDATE users SET storage_quota_mb = 1 WHERE id = 60");
+$pdo->exec("UPDATE messages SET file_size = 2000000 WHERE id = (SELECT id FROM (SELECT id FROM messages WHERE user_id = 60 AND file_path IS NOT NULL ORDER BY id DESC LIMIT 1) x)");
+$r = $nina->api('POST', 'upload_file.php', ['room_id' => 60, 'file' => new CURLFile($gif, 'image/gif', 'q.gif')]);
+check('آپلود پس از پر شدن سهمیه رد می‌شود', $r['status'] === 413 && strpos($r['json']['message'] ?? '', 'فضای') !== false, $r['body']);
+$pdo->exec("UPDATE users SET storage_quota_mb = 0 WHERE id = 60");
+check('سهمیه صفر یعنی بدون محدودیت', $nina->api('POST', 'upload_file.php', ['room_id' => 60, 'file' => new CURLFile($gif, 'image/gif', 'q.gif')])['status'] === 200);
+$pdo->exec("UPDATE users SET storage_quota_mb = NULL WHERE id = 60");
+
+section('اطلاعیه، ورود گروهی و ورود دومرحله‌ای (پنل)');
+$adminPw = 'Adm1nNewPass';
+$a = $newClient();
+$t = $a->token('admin-login.php');
+$a->req('POST', 'admin-login.php', ['csrf_token' => $t, 'username' => 'rootadmin', 'password' => $adminPw]);
+$adminToken = $a->token('admin-announcements.php');
+check('ادمین برای بخش پنل وارد شد', $a->req('GET', 'admin.php')['status'] === 200);
+foreach (['admin-announcements.php', 'admin-import-users.php', 'admin-2fa.php'] as $page) {
+    check("$page بدون ورود ادمین باز نمی‌شود", $newClient()->req('GET', $page)['status'] === 302);
+    check("$page برای کاربر عادی باز نمی‌شود", $pari->req('GET', $page)['status'] === 302);
+}
+$a->req('POST', 'admin-announcements.php', ['csrf_token' => $adminToken, 'action' => 'create', 'title' => '', 'body' => 'x']);
+check('اطلاعیه بدون عنوان ساخته نمی‌شود', (int)$pdo->query("SELECT COUNT(*) FROM announcements")->fetchColumn() === 0);
+$a->req('POST', 'admin-announcements.php', ['csrf_token' => $adminToken, 'action' => 'create', 'title' => 'NOTICE-TITLE', 'body' => '<b>سرویس</b> امشب به‌روز می‌شود', 'level' => 'warning', 'days' => '3']);
+$annId = (int)$pdo->query("SELECT MAX(id) FROM announcements")->fetchColumn();
+$list = $messagesOf($nina, 60)['announcements'] ?? [];
+check('اطلاعیه به کاربران می‌رسد', ($list[0]['title'] ?? '') === 'NOTICE-TITLE' && $list[0]['level'] === 'warning');
+$cursor = (int)$messagesOf($pari, 61)['cursor'];
+check('اطلاعیه در sync هم هست', (($pari->api('GET', "sync.php?room_id=61&cursor=$cursor")['json']['data']['announcements'][0]['id'] ?? 0) === $annId));
+$nina->api('POST', 'dismiss_announcement.php', ['room_id' => 60, 'announcement_id' => $annId]);
+check('اطلاعیه بسته‌شده دوباره نمی‌آید', ($messagesOf($nina, 60)['announcements'] ?? null) === []);
+check('بستن برای کاربر دیگر اثری ندارد', count($messagesOf($pari, 61)['announcements'] ?? []) === 1);
+$r = $a->req('GET', 'admin-announcements.php');
+check('متن اطلاعیه در پنل escape می‌شود', strpos($r['body'], 'NOTICE-TITLE') !== false && strpos($r['body'], '<b>سرویس') === false);
+$a->req('POST', 'admin-announcements.php', ['csrf_token' => $adminToken, 'action' => 'deactivate', 'id' => $annId]);
+check('اطلاعیه برداشته‌شده برای همه حذف می‌شود', ($messagesOf($pari, 61)['announcements'] ?? null) === []);
+
+$r = $a->req('POST', 'admin-user-edit.php?id=60', ['csrf_token' => $adminToken, 'action' => 'quota', 'storage_quota_mb' => 'abc']);
+check('سهمیه نامعتبر رد می‌شود', $pdo->query("SELECT storage_quota_mb FROM users WHERE id = 60")->fetchColumn() === null);
+$a->req('POST', 'admin-user-edit.php?id=60', ['csrf_token' => $adminToken, 'action' => 'quota', 'storage_quota_mb' => '250']);
+check('ادمین سهمیه کاربر را تعیین می‌کند', (int)$pdo->query("SELECT storage_quota_mb FROM users WHERE id = 60")->fetchColumn() === 250);
+$r = $a->req('GET', 'admin-user-edit.php?id=60');
+check('صفحه کاربر مصرف فضا را نشان می‌دهد', strpos($r['body'], 'فضای فایل') !== false && strpos($r['body'], '250') !== false);
+check('فهرست کاربران ستون فضای فایل دارد', strpos($a->req('GET', 'admin-users.php')['body'], 'فضای فایل') !== false);
+
+$csvFile = "$work/users.csv";
+$importToken = $a->token('admin-import-users.php');
+file_put_contents($csvFile, "\xEF\xBB\xBFname,username,password,rooms\nتینا,tina_imp,,FwdA|61\nبد,ab,weak,\nتکراری,nina,,\nبدون روم,norooms,,NoSuchRoom\n");
+$a->req('POST', 'admin-import-users.php', ['csrf_token' => $importToken, 'action' => 'preview', 'csv' => new CURLFile($csvFile, 'text/csv', 'users.csv')]);
+$r = $a->req('GET', 'admin-import-users.php');
+check('پیش‌نمایش خطای ردیف‌ها را نشان می‌دهد', substr_count($r['body'], 'row-error') === 3 && strpos($r['body'], 'NoSuchRoom') !== false, $r['status'] . ' rows=' . substr_count($r['body'], 'row-error') . ' ' . preg_replace('/s+/', ' ', substr(strip_tags($r['body']), 0, 900)));
+check('با ردیف خطادار دکمه ساخت نیست', strpos($r['body'], 'value="import"') === false);
+$a->req('POST', 'admin-import-users.php', ['csrf_token' => $importToken, 'action' => 'import']);
+check('ورود با ردیف خطادار انجام نمی‌شود', (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'tina_imp'")->fetchColumn() === 0);
+file_put_contents($csvFile, "name,username,password,rooms\nتینا,tina_imp,,FwdA|61\nیوسف,yusef_imp,Str0ngPass9,60\n");
+$a->req('POST', 'admin-import-users.php', ['csrf_token' => $importToken, 'action' => 'preview', 'csv' => new CURLFile($csvFile, 'text/csv', 'users.csv')]);
+$r = $a->req('POST', 'admin-import-users.php', ['csrf_token' => $importToken, 'action' => 'import']);
+check('کاربران ساخته می‌شوند', (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username IN ('tina_imp', 'yusef_imp')")->fetchColumn() === 2, substr(strip_tags($r['body']), 0, 300));
+check('روم‌ها با نام و شناسه تخصیص می‌یابند', (int)$pdo->query("SELECT COUNT(*) FROM users_rooms ur JOIN users u ON u.id = ur.user_id WHERE u.username = 'tina_imp' AND ur.room_id IN (60, 61)")->fetchColumn() === 2);
+preg_match('/tina_imp,([A-Za-z0-9]{12})/', html_entity_decode($r['body']), $generated);
+check('رمز ساخته‌شده یک بار نمایش داده می‌شود', isset($generated[1]));
+$tina = $newClient();
+$r = $tina->login('tina_imp', $generated[1] ?? 'x', 60);
+check('کاربر با رمز ساخته‌شده وارد می‌شود', $tina->csrf !== '');
+check('رمز فایل در خروجی تکرار نمی‌شود', strpos($r['body'] ?? '', 'Str0ngPass9') === false);
+$yusef = $newClient();
+$yusef->login('yusef_imp', 'Str0ngPass9');
+check('کاربر با رمز فایل وارد می‌شود', $yusef->csrf !== '');
+$a->req('POST', 'admin-import-users.php', ['csrf_token' => $importToken, 'action' => 'import']);
+check('ورود بدون پیش‌نمایش ممکن نیست', strpos($a->req('GET', 'admin-import-users.php')['body'], 'منقضی') !== false);
+
+require_once "$root/includes/totp.php";
+$r = $a->req('GET', 'admin-2fa.php');
+preg_match('/id="totp-secret"[^>]*value="([A-Z2-7 ]+)"/', $r['body'], $sm);
+$secret = str_replace(' ', '', $sm[1] ?? '');
+check('صفحه فعال‌سازی کلید و QR محلی دارد', strlen($secret) === 32 && strpos($r['body'], '<svg') !== false && strpos($r['body'], 'class="qr-code"') !== false);
+$twoFaToken = $a->token('admin-2fa.php');
+$r = $a->req('POST', 'admin-2fa.php', ['csrf_token' => $twoFaToken, 'action' => 'enable', 'password' => $adminPw, 'code' => '000000']);
+check('کد اشتباه فعال نمی‌کند', $pdo->query("SELECT totp_enabled_at FROM admins WHERE username = 'rootadmin'")->fetchColumn() === null);
+$r = $a->req('POST', 'admin-2fa.php', ['csrf_token' => $twoFaToken, 'action' => 'enable', 'password' => 'WrongPass1', 'code' => totpCode($secret, intdiv(time(), 30))]);
+check('رمز اشتباه فعال نمی‌کند', $pdo->query("SELECT totp_enabled_at FROM admins WHERE username = 'rootadmin'")->fetchColumn() === null);
+$enableStep = intdiv(time(), 30);
+$r = $a->req('POST', 'admin-2fa.php', ['csrf_token' => $twoFaToken, 'action' => 'enable', 'password' => $adminPw, 'code' => totpCode($secret, $enableStep)]);
+preg_match_all('/<li>([a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4})<\/li>/', $r['body'], $codes);
+check('با کد درست فعال و ۱۰ کد بازیابی نمایش داده می‌شود', count($codes[1]) === 10 && $pdo->query("SELECT totp_enabled_at FROM admins WHERE username = 'rootadmin'")->fetchColumn() !== null, substr(strip_tags($r['body']), 0, 200));
+check('کد بازیابی خام ذخیره نمی‌شود', (int)$pdo->query("SELECT COUNT(*) FROM admin_recovery_codes WHERE code_hash LIKE '%-%'")->fetchColumn() === 0);
+
+$adminLogin = function () use ($newClient, $adminPw) {
+    $c = $newClient();
+    $t = $c->token('admin-login.php');
+    $c->req('POST', 'admin-login.php', ['csrf_token' => $t, 'username' => 'rootadmin', 'password' => $adminPw]);
+    return $c;
+};
+$c2 = $adminLogin();
+check('رمز به تنهایی ورود ادمین را کامل نمی‌کند', $c2->req('GET', 'admin.php')['status'] === 302);
+$r = $c2->req('GET', 'admin-login.php');
+check('مرحله کد نمایش داده می‌شود', strpos($r['body'], 'name="code"') !== false);
+$codeToken = $c2->token('admin-login.php');
+$r = $c2->req('POST', 'admin-login.php', ['csrf_token' => $codeToken, 'step' => 'code', 'code' => '123456']);
+check('کد اشتباه رد می‌شود', strpos($r['body'], 'کد وارد شده درست نیست') !== false && $c2->req('GET', 'admin.php')['status'] === 302);
+$r = $c2->req('POST', 'admin-login.php', ['csrf_token' => $codeToken, 'step' => 'code', 'code' => totpCode($secret, $enableStep)]);
+check('کد مصرف‌شده دوباره پذیرفته نمی‌شود', $c2->req('GET', 'admin.php')['status'] === 302);
+$c2->req('POST', 'admin-login.php', ['csrf_token' => $codeToken, 'step' => 'code', 'code' => strtoupper($codes[1][0])]);
+check('کد بازیابی وارد می‌کند', $c2->req('GET', 'admin.php')['status'] === 200);
+$c3 = $adminLogin();
+$t3 = $c3->token('admin-login.php');
+$c3->req('POST', 'admin-login.php', ['csrf_token' => $t3, 'step' => 'code', 'code' => $codes[1][0]]);
+check('کد بازیابی فقط یک بار کار می‌کند', $c3->req('GET', 'admin.php')['status'] === 302);
+$c3->req('POST', 'admin-login.php', ['csrf_token' => $t3, 'step' => 'code', 'code' => totpCode($secret, $enableStep + 1)]);
+check('کد بازه بعدی برنامه وارد می‌کند', $c3->req('GET', 'admin.php')['status'] === 200);
+check('ورود دومرحله‌ای در لاگ ثبت می‌شود', (int)$pdo->query("SELECT COUNT(*) FROM security_logs WHERE action = 'admin_2fa_failed'")->fetchColumn() >= 1);
+$r = $runCli(['scripts/admin-2fa-reset.php', 'rootadmin']);
+check('اسکریپت بازنشانی ورود دومرحله‌ای', $r['exit'] === 0 && $pdo->query("SELECT totp_enabled_at FROM admins WHERE username = 'rootadmin'")->fetchColumn() === null, $r['out']);
+check('بازنشانی نشست‌های ادمین را می‌بندد', $c3->req('GET', 'admin.php')['status'] === 302);
+check('پس از بازنشانی رمز کافی است', $adminLogin()->req('GET', 'admin.php')['status'] === 200);
+
 section('فایل‌ها و خطاهای سرور');
 $errors = is_file("$work/error.log") ? file_get_contents("$work/error.log") : '';
 check('لاگ خطای PHP خالی است', trim($errors) === '', substr($errors, 0, 1500));

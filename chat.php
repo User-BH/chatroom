@@ -59,8 +59,10 @@ updateUserOnlineStatus($userId);
         <button type="button" data-filter="group">گروه‌ها</button>
         <button type="button" data-filter="direct">خصوصی</button>
     </div>
-    <nav class="room-list" id="roomList" aria-label="گفتگوها"></nav>
+    <nav class="room-list" id="roomList" aria-label="گفتگوها">
+    </nav>
     <div class="side-foot">
+        <button type="button" class="icon-btn" id="notifyBtn" title="اعلان‌ها" aria-label="اعلان‌ها"><?php echo icon('bell'); ?></button>
         <a class="icon-btn" href="change-password.php" title="تغییر رمز عبور" aria-label="تغییر رمز عبور"><?php echo icon('key'); ?></a>
         <form method="POST" action="logout.php" id="logoutForm">
             <?php echo csrfField(); ?>
@@ -72,13 +74,25 @@ updateUserOnlineStatus($userId);
 <main class="chat">
     <header class="chat-head">
         <button type="button" class="icon-btn back-btn" id="backBtn" aria-label="بازگشت به گفتگوها"><?php echo icon('back'); ?></button>
-        <div class="avatar sm" id="roomAvatar"></div>
-        <div class="chat-title">
-            <strong id="roomName"></strong>
-            <span id="roomStatus"></span>
-        </div>
+        <button type="button" class="chat-info-btn" id="chatInfoBtn" aria-label="اطلاعات گفتگو">
+            <span class="avatar sm" id="roomAvatar"><span class="online-dot" id="roomOnlineDot" hidden></span></span>
+            <span class="chat-title">
+                <strong><span id="roomName"></span><span class="muted-icon" id="roomMutedIcon" hidden><?php echo icon('bell-off'); ?></span></strong>
+                <span id="roomStatus"></span>
+            </span>
+        </button>
         <button type="button" class="icon-btn" id="searchBtn" title="جست‌وجو در گفتگو" aria-label="جست‌وجو در گفتگو"><?php echo icon('search'); ?></button>
+        <button type="button" class="icon-btn" id="infoBtn" title="اطلاعات گفتگو" aria-label="اطلاعات گفتگو"><?php echo icon('more'); ?></button>
+        <div class="select-bar" id="selectBar" hidden>
+            <button type="button" class="icon-btn" id="selectClose" aria-label="لغو انتخاب"><?php echo icon('close'); ?></button>
+            <strong id="selectCount"></strong>
+            <button type="button" class="icon-btn" id="selectCopy" title="کپی" aria-label="کپی"><?php echo icon('copy'); ?></button>
+            <button type="button" class="icon-btn" id="selectForward" title="فوروارد" aria-label="فوروارد"><?php echo icon('forward'); ?></button>
+            <button type="button" class="icon-btn danger" id="selectDelete" title="حذف" aria-label="حذف"><?php echo icon('trash'); ?></button>
+        </div>
     </header>
+
+    <div class="announcements" id="announcements"></div>
 
     <div class="connection-bar" id="connectionBar" hidden></div>
 
@@ -107,7 +121,11 @@ updateUserOnlineStatus($userId);
         <div class="compose-row">
             <div class="compose-box">
                 <textarea class="message-input" id="messageInput" placeholder="پیام بنویسید…" rows="1" aria-label="متن پیام"></textarea>
-                <button type="button" class="icon-btn" id="attachBtn" title="ارسال فایل" aria-label="ارسال فایل"><?php echo icon('attach'); ?></button>
+                <button type="button" class="icon-btn" id="attachBtn" title="پیوست" aria-label="پیوست" aria-haspopup="menu"><?php echo icon('attach'); ?></button>
+                <div class="attach-menu" id="attachMenu" role="menu" hidden>
+                    <button type="button" role="menuitem" id="attachFile"><?php echo icon('image'); ?>عکس یا فایل</button>
+                    <button type="button" role="menuitem" id="attachPoll"><?php echo icon('poll'); ?>نظرسنجی</button>
+                </div>
                 <input type="file" id="fileInput" multiple hidden accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,.doc,.docx,audio/*">
             </div>
             <button type="button" class="round-btn" id="voiceBtn" title="ضبط پیام صوتی" aria-label="ضبط پیام صوتی"><?php echo icon('mic'); ?></button>
@@ -128,10 +146,15 @@ updateUserOnlineStatus($userId);
 
 <div class="context-menu" id="contextMenu" role="menu">
     <div class="reaction-row" id="reactionRow"></div>
+    <button type="button" class="context-menu-item menu-seen" id="menuInfo"><?php echo icon('eye'); ?><span id="menuInfoLabel">جزئیات</span></button>
     <button type="button" class="context-menu-item" id="menuReply"><?php echo icon('reply'); ?>پاسخ</button>
     <button type="button" class="context-menu-item" id="menuCopy"><?php echo icon('copy'); ?>کپی متن</button>
+    <button type="button" class="context-menu-item" id="menuForward"><?php echo icon('forward'); ?>فوروارد</button>
     <button type="button" class="context-menu-item" id="menuEdit"><?php echo icon('edit'); ?>ویرایش</button>
     <button type="button" class="context-menu-item" id="menuPin"><?php echo icon('pin'); ?><span id="menuPinLabel">سنجاق</span></button>
+    <button type="button" class="context-menu-item" id="menuRetract"><?php echo icon('undo'); ?>پس گرفتن رأی</button>
+    <button type="button" class="context-menu-item" id="menuClosePoll"><?php echo icon('lock'); ?>پایان نظرسنجی</button>
+    <button type="button" class="context-menu-item" id="menuSelect"><?php echo icon('check-circle'); ?>انتخاب</button>
     <button type="button" class="context-menu-item danger" id="menuDelete"><?php echo icon('trash'); ?>حذف</button>
 </div>
 
@@ -142,6 +165,60 @@ updateUserOnlineStatus($userId);
             <button type="button" class="icon-btn" id="contactsClose" aria-label="بستن"><?php echo icon('close'); ?></button>
         </div>
         <div class="contact-list" id="contactList"></div>
+    </div>
+</div>
+
+<div class="menu-backdrop" id="menuBackdrop" hidden></div>
+
+<aside class="search-panel info-panel" id="infoPanel" hidden aria-labelledby="infoTitle">
+    <div class="search-head">
+        <h2 id="infoTitle">اطلاعات گفتگو</h2>
+        <button type="button" class="icon-btn" id="infoClose" aria-label="بستن"><?php echo icon('close'); ?></button>
+    </div>
+    <div class="info-body" id="infoBody"></div>
+</aside>
+
+<div class="modal" id="forwardModal" hidden>
+    <div class="modal-card" role="dialog" aria-labelledby="forwardTitle">
+        <div class="modal-head">
+            <h2 id="forwardTitle">فوروارد به…</h2>
+            <button type="button" class="icon-btn" id="forwardClose" aria-label="بستن"><?php echo icon('close'); ?></button>
+        </div>
+        <div class="input-wrap modal-search"><?php echo icon('search'); ?><input type="search" id="forwardSearch" placeholder="جست‌وجوی گفتگو" aria-label="جست‌وجوی گفتگو"></div>
+        <div class="contact-list" id="forwardList"></div>
+    </div>
+</div>
+
+<div class="modal" id="pollModal" hidden>
+    <form class="modal-card" id="pollForm" role="dialog" aria-labelledby="pollTitle">
+        <div class="modal-head">
+            <h2 id="pollTitle">نظرسنجی جدید</h2>
+            <button type="button" class="icon-btn" id="pollClose" aria-label="بستن"><?php echo icon('close'); ?></button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="pollQuestion">سؤال</label>
+                <input type="text" id="pollQuestion" maxlength="300" required>
+            </div>
+            <label>گزینه‌ها</label>
+            <div class="poll-options-edit" id="pollOptions"></div>
+            <button type="button" class="btn btn-secondary btn-small" id="pollAddOption"><?php echo icon('plus'); ?>افزودن گزینه</button>
+            <div class="checkbox-group"><input type="checkbox" id="pollAnonymous" checked><label for="pollAnonymous">رأی‌ها ناشناس باشد</label></div>
+            <div class="checkbox-group"><input type="checkbox" id="pollMultiple"><label for="pollMultiple">انتخاب چند گزینه</label></div>
+        </div>
+        <div class="modal-foot">
+            <button type="submit" class="btn btn-primary" id="pollSubmit">ارسال نظرسنجی</button>
+        </div>
+    </form>
+</div>
+
+<div class="modal" id="messageInfoModal" hidden>
+    <div class="modal-card" role="dialog" aria-labelledby="messageInfoTitle">
+        <div class="modal-head">
+            <h2 id="messageInfoTitle">جزئیات پیام</h2>
+            <button type="button" class="icon-btn" id="messageInfoClose" aria-label="بستن"><?php echo icon('close'); ?></button>
+        </div>
+        <div class="modal-body" id="messageInfoBody"></div>
     </div>
 </div>
 

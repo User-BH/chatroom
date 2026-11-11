@@ -12,6 +12,8 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/includes/chat.php';
 require_once __DIR__ . '/includes/ui.php';
+require_once __DIR__ . '/includes/totp.php';
+require_once __DIR__ . '/includes/qr.php';
 
 // هش ساختگی برای نام‌های کاربری ناموجود تا زمان پاسخ، وجود حساب را لو ندهد
 const DUMMY_PASSWORD_HASH = '$2y$12$fae45vreC3u6c1.VACgOauSqitf15ard7/g0qub7mHY0EzviIGnye';
@@ -608,7 +610,7 @@ function requireChatApiAccess($method, $rateKey, $rateMax, $rateWindow = 60, $re
 
     $userId = (int)$_SESSION['user_id'];
     $roomId = requestedRoomId();
-    
+
     if (!checkRateLimit($rateKey . '_' . $userId, $rateMax, $rateWindow)) {
         jsonError('تعداد درخواست‌ها بیش از حد مجاز است.', 429);
     }
@@ -617,7 +619,7 @@ function requireChatApiAccess($method, $rateKey, $rateMax, $rateWindow = 60, $re
         clearUserSession();
         jsonError('لطفاً دوباره وارد شوید.', 401);
     }
-    
+
     $membership = getCurrentUserMembership($roomId);
     if (!$membership) {
         // کاربر روم‌های دیگری هم دارد؛ فقط همین روم بسته است
@@ -725,6 +727,24 @@ function updateUserOnlineStatus($userId, $status = 'online') {
     $db = getDB();
     $stmt = $db->prepare("UPDATE users SET status = :status, last_seen = NOW() WHERE id = :id");
     $stmt->execute([':status' => $status, ':id' => $userId]);
+}
+
+/**
+ * حجم خوانا برای پنل مدیریت
+ * @param int $bytes
+ * @return string
+ */
+function formatBytes($bytes) {
+    if ($bytes < 1024) {
+        return $bytes . ' بایت';
+    }
+    if ($bytes < 1048576) {
+        return round($bytes / 1024) . ' کیلوبایت';
+    }
+    if ($bytes < 1073741824) {
+        return round($bytes / 1048576, 1) . ' مگابایت';
+    }
+    return round($bytes / 1073741824, 2) . ' گیگابایت';
 }
 
 /**
@@ -1040,12 +1060,12 @@ function inspectUploadedFile($file, $isVoice = false) {
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mime = $finfo->file($file['tmp_name']);
     $allowed = getAllowedUploadTypes();
-    
+
     // libmagic ظرف webm و mp4 را ویدیو تشخیص می‌دهد و ذخیره به صورت صوت است
     if ($isVoice && in_array($mime, ['video/webm', 'video/mp4'], true)) {
         $mime = str_replace('video/', 'audio/', $mime);
     }
-    
+
     if (!isset($allowed[$mime])) {
         return $fail('نوع فایل مجاز نیست.');
     }
@@ -1116,7 +1136,9 @@ function adminNavLinks($active = '') {
         'users' => ['admin-users.php', 'کاربران', 'users'],
         'rooms' => ['admin-rooms.php', 'روم‌ها', 'hash'],
         'assign' => ['admin-assign-user.php', 'تخصیص کاربر', 'plus'],
+        'announcements' => ['admin-announcements.php', 'اطلاعیه‌ها', 'bell'],
         'logs' => ['admin-security-logs.php', 'لاگ امنیتی', 'list'],
+        '2fa' => ['admin-2fa.php', 'ورود دومرحله‌ای', 'shield'],
     ];
     $html = '<nav class="adm-nav" aria-label="پنل مدیریت"><div class="adm-brand">' . brandMark() . 'پنل مدیریت</div>';
     foreach ($links as $key => $link) {
