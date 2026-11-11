@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const CACHE_NAME = 'chatroom-static-v4';
+const CACHE_NAME = 'chatroom-static-v5';
 
 const STATIC_FILES = [
     'offline.html',

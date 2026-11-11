@@ -75,8 +75,10 @@
 
 .message-bubble {
     background: var(--bubble-in); border-radius: 18px; padding: 8px 12px 6px; box-shadow: 0 1px 1px rgba(16, 24, 40, .06);
-    min-width: 96px; max-width: 100%; cursor: pointer;
+    min-width: 96px; max-width: 100%;
 }
+/* روی لمسی، نگه‌داشتن انگشت منوی پیام را باز می‌کند نه منوی مرورگر */
+@media (hover: none) { .message-bubble { -webkit-touch-callout: none; user-select: none; } }
 .incoming .message-bubble { border-end-end-radius: 6px; }
 .outgoing .message-bubble { background: var(--bubble-out); color: var(--bubble-out-text); border-end-start-radius: 6px; }
 .message.same.incoming .message-bubble { border-end-end-radius: 18px; border-start-end-radius: 6px; }

@@ -123,7 +123,7 @@ define('SSE_ONLINE_INTERVAL', 15); // فاصله به‌روزرسانی تعد�
 // تنظیمات سایت
 // ===================================================
 // با هر تغییر CSS یا JS بالا برود تا مرورگر نسخه قدیمی را از حافظه نخواند
-define('UI_VERSION', '3.1');
+define('UI_VERSION', '3.2');
 define('SITE_NAME', chatroomConfig('SITE_NAME', 'چت روم امن'));
 define('TIMEZONE', 'Asia/Tehran');
 

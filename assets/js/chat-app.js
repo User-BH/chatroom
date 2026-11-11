@@ -459,7 +459,7 @@
         }
 
         const bubble = el('div', 'message-bubble');
-        bubble.addEventListener('click', function (event) { showContextMenu(event, msg.id); });
+        bindMessageMenu(bubble, msg.id);
 
         if (msg.reply_to && msg.reply_sender_name) {
             const reply = el('div', 'reply-preview');
@@ -958,6 +958,59 @@
         contextMenu.classList.remove('active');
     }
 
+    /**
+     * منوی پیام با راست‌کلیک باز می‌شود و روی صفحه لمسی با نگه‌داشتن انگشت.
+     * iOS رویداد contextmenu نمی‌فرستد، پس نگه‌داشتن جداگانه شمرده می‌شود.
+     */
+    const LONG_PRESS_MS = 500;
+    let suppressMenuUntil = 0;
+
+    function bindMessageMenu(bubble, id) {
+        let timer = null;
+        let fired = false;
+        let startX = 0;
+        let startY = 0;
+
+        bubble.addEventListener('contextmenu', function (event) {
+            if (Date.now() < suppressMenuUntil) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            showContextMenu(event, id);
+        });
+
+        bubble.addEventListener('touchstart', function (event) {
+            if (event.touches.length !== 1) return;
+            fired = false;
+            startX = event.touches[0].clientX;
+            startY = event.touches[0].clientY;
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+                fired = true;
+                suppressMenuUntil = Date.now() + 800;
+                showContextMenu({
+                    clientX: startX,
+                    clientY: startY,
+                    preventDefault: function () {},
+                    stopPropagation: function () {},
+                }, id);
+            }, LONG_PRESS_MS);
+        }, { passive: true });
+
+        bubble.addEventListener('touchmove', function (event) {
+            const touch = event.touches[0];
+            if (Math.abs(touch.clientX - startX) > 10 || Math.abs(touch.clientY - startY) > 10) clearTimeout(timer);
+        }, { passive: true });
+
+        bubble.addEventListener('touchend', function (event) {
+            clearTimeout(timer);
+            // کلیکِ پس از نگه‌داشتن نباید منوی تازه باز شده را ببندد
+            if (fired) event.preventDefault();
+        });
+        bubble.addEventListener('touchcancel', function () { clearTimeout(timer); });
+    }
+
     /** navigator.clipboard فقط روی HTTPS یا localhost وجود دارد */
     function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
@@ -1268,6 +1321,8 @@
     });
 
     document.addEventListener('click', hideContextMenu);
+    // راست‌کلیک بیرون از پیام‌ها منوی پیام را می‌بندد (روی پیام‌ها stopPropagation می‌شود)
+    document.addEventListener('contextmenu', hideContextMenu);
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
             hideContextMenu();
@@ -1439,11 +1494,19 @@
         if (room && room !== state.roomId) switchRoom(room, false);
     });
     document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) markReadSoon();
+        if (!document.hidden) {
+            markReadSoon();
+            // برگشت به برنامه، به‌خصوص در موبایل که تایمرها در پس‌زمینه می‌خوابند
+            updateStatus();
+        }
+    });
+    // صفحه از حافظه بازگشت مرورگر برگشته؛ پیام «آفلاین» هنگام ترک صفحه را خنثی می‌کند
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) updateStatus();
     });
 
     // هنگام بستن صفحه؛ sendBeacon هدر سفارشی ندارد پس توکن در فرم می‌رود
-    window.addEventListener('beforeunload', function () {
+    window.addEventListener('pagehide', function () {
         if (state.leaving) return;
         const form = new FormData();
         form.append(csrfName, csrfToken);
@@ -1462,6 +1525,8 @@
 
     history.replaceState({ room: state.roomId }, '', 'chat.php?room=' + state.roomId);
     loadRoom();
+    // با تازه‌سازی صفحه، پیام «آفلاین» صفحه قبلی ممکن است بعد از باز شدن این صفحه برسد
+    updateStatus();
     setInterval(updateStatus, Number(config.heartbeatMs));
     setInterval(flushQueue, 5000);
 })();
