@@ -33,45 +33,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 ?>
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تغییر رمز عبور | <?php echo sanitize(SITE_NAME); ?></title>
-    <link rel="stylesheet" href="assets/css/fonts.css">
-    <link rel="stylesheet" href="assets/css/admin.css">
-</head>
+<?php echo pageHead('تغییر رمز عبور'); ?>
 <body>
-    <nav class="navbar">
-        <h1>تغییر رمز عبور</h1>
-        <div class="navbar-links"><a href="chat.php">بازگشت به چت</a></div>
-    </nav>
-    <div class="container narrow">
-        <div class="card">
-            <?php if ($error): ?>
-                <div class="alert alert-error"><?php echo sanitize($error); ?></div>
-            <?php endif; ?>
-            <?php if ($success): ?>
-                <div class="alert alert-success"><?php echo sanitize($success); ?></div>
-            <?php endif; ?>
-            <form method="POST" autocomplete="off">
-                <?php echo csrfField(); ?>
-                <div class="form-group">
-                    <label for="current_password">رمز عبور فعلی</label>
-                    <input type="password" id="current_password" name="current_password" required>
-                </div>
-                <div class="form-group">
-                    <label for="new_password">رمز عبور جدید</label>
-                    <input type="password" id="new_password" name="new_password" required placeholder="حداقل 8 کاراکتر با حرف بزرگ، کوچک و عدد">
-                </div>
-                <div class="form-group">
-                    <label for="confirm_password">تکرار رمز عبور جدید</label>
-                    <input type="password" id="confirm_password" name="confirm_password" required>
-                </div>
-                <button type="submit" class="btn btn-primary">تغییر رمز</button>
-            </form>
+<main class="auth-page">
+    <div class="auth-tools"><?php echo themeToggle(); ?></div>
+    <div class="auth-card">
+        <div class="auth-brand">
+            <div class="brand-mark"><?php echo icon('key'); ?></div>
+            <h1>تغییر رمز عبور</h1>
+            <p>پس از تغییر، نشست شما در دستگاه‌های دیگر بسته می‌شود.</p>
         </div>
+        <?php if ($error): ?>
+            <div class="alert alert-error"><?php echo icon('shield'); ?><span><?php echo sanitize($error); ?></span></div>
+        <?php endif; ?>
+        <?php if ($success): ?>
+            <div class="alert alert-success"><?php echo icon('shield'); ?><span><?php echo sanitize($success); ?></span></div>
+        <?php endif; ?>
+        <form method="POST" autocomplete="off">
+            <?php echo csrfField(); ?>
+            <div class="field">
+                <label for="current_password">رمز عبور فعلی</label>
+                <div class="input-wrap"><?php echo icon('lock'); ?><input type="password" id="current_password" name="current_password" autocomplete="current-password" required></div>
+            </div>
+            <div class="field">
+                <label for="new_password">رمز عبور جدید</label>
+                <div class="input-wrap"><?php echo icon('key'); ?><input type="password" id="new_password" name="new_password" autocomplete="new-password" required></div>
+                <span class="hint">حداقل ۸ کاراکتر، شامل حرف بزرگ، حرف کوچک و عدد</span>
+            </div>
+            <div class="field">
+                <label for="confirm_password">تکرار رمز عبور جدید</label>
+                <div class="input-wrap"><?php echo icon('key'); ?><input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">تغییر رمز</button>
+        </form>
+        <div class="auth-foot"><a href="chat.php">بازگشت به چت</a></div>
     </div>
+</main>
 </body>
 </html>

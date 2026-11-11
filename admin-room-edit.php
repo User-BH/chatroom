@@ -108,13 +108,9 @@ $stmt->execute([':room' => $room['id']]);
 $invites = $stmt->fetchAll();
 $currentRetention = $room['retention_days'] === null ? '' : (string)$room['retention_days'];
 
-adminPageStart('ویرایش روم', 'rooms', true);
+adminPageStart('ویرایش روم', 'rooms', true, '<a class="btn btn-secondary" href="admin-room-members.php?id=' . (int)$room['id'] . '">' . icon('users') . 'مدیریت اعضا</a>');
 ?>
 <div class="card">
-    <div class="card-header">
-        <h2>ویرایش روم</h2>
-        <a class="btn btn-secondary btn-small" href="admin-room-members.php?id=<?php echo (int)$room['id']; ?>">مدیریت اعضا</a>
-    </div>
     <form method="POST">
         <?php echo csrfField(); ?>
         <div class="form-group">

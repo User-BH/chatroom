@@ -5,11 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>اتصال برقرار نیست</title>
     <link rel="stylesheet" href="assets/css/fonts.css">
+    <link rel="stylesheet" href="assets/css/app.css">
     <link rel="stylesheet" href="assets/css/chat.css">
+    <script src="assets/js/theme.js"></script>
 </head>
-<body class="offline-page">
-    <h1>اتصال به سرور برقرار نیست</h1>
-    <p>وقتی اتصال برگشت، این صفحه را دوباره باز کنید. پیام‌های در صف ارسال حفظ شده‌اند.</p>
-    <a class="offline-retry" href="chat.php">تلاش دوباره</a>
+<body>
+    <main class="offline-page">
+        <div class="brand-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.04 2 11c0 2.54 1.18 4.83 3.07 6.46L4 22l4.73-2.36c1.03.29 2.13.45 3.27.45 5.52 0 10-4.04 10-9S17.52 2 12 2zm0 5.5c1.1 0 2 .9 2 2V11h.5c.28 0 .5.22.5.5v3c0 .28-.22.5-.5.5h-5a.5.5 0 0 1-.5-.5v-3c0-.28.22-.5.5-.5h.5V9.5c0-1.1.9-2 2-2zm0 1c-.55 0-1 .45-1 1V11h2V9.5c0-.55-.45-1-1-1z"/></svg></div>
+        <h1>اتصال به سرور برقرار نیست</h1>
+        <p>وقتی اتصال برگشت، دوباره تلاش کنید. پیام‌هایی که در صف ارسال بودند حفظ شده‌اند.</p>
+        <a class="btn btn-primary" href="chat.php">تلاش دوباره</a>
+    </main>
 </body>
 </html>

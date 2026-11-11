@@ -31,24 +31,20 @@ $stmt->bindValue(':offset', ($page - 1) * ADMIN_ROOMS_PER_PAGE, PDO::PARAM_INT);
 $stmt->execute();
 $rooms = $stmt->fetchAll();
 
-adminPageStart('روم‌ها', 'rooms');
+adminPageStart('روم‌ها', 'rooms', false, '<a class="btn btn-primary" href="admin-create-room.php">' . icon('plus') . 'روم جدید</a>');
 ?>
 <div class="card">
-    <div class="card-header">
-        <h2>روم‌ها</h2>
-        <a class="btn btn-primary" href="admin-create-room.php">+ روم جدید</a>
-    </div>
     <div class="table-wrap">
-        <table>
+        <table class="responsive">
             <thead>
                 <tr><th>نام</th><th>اعضا</th><th>پیام‌ها</th><th>وضعیت</th><th></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($rooms as $r): ?>
                 <tr>
-                    <td><?php echo sanitize($r['name']); ?></td>
-                    <td><?php echo (int)$r['member_count']; ?></td>
-                    <td><?php echo number_format((int)$r['message_count']); ?></td>
+                    <td class="cell-main"><?php echo sanitize($r['name']); ?></td>
+                    <td data-label="اعضا"><?php echo (int)$r['member_count']; ?></td>
+                    <td data-label="پیام‌ها"><?php echo number_format((int)$r['message_count']); ?></td>
                     <td>
                         <?php if ($r['is_active']): ?>
                             <span class="badge badge-active">فعال</span>
@@ -56,7 +52,7 @@ adminPageStart('روم‌ها', 'rooms');
                             <span class="badge badge-inactive">غیرفعال</span>
                         <?php endif; ?>
                     </td>
-                    <td>
+                    <td class="actions-cell">
                         <a class="btn btn-secondary btn-small" href="admin-room-members.php?id=<?php echo (int)$r['id']; ?>">اعضا</a>
                         <a class="btn btn-secondary btn-small" href="admin-room-edit.php?id=<?php echo (int)$r['id']; ?>">ویرایش</a>
                     </td>

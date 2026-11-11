@@ -87,13 +87,9 @@ $stmt = $db->prepare("
 $stmt->execute([':room_id' => $room['id']]);
 $members = $stmt->fetchAll();
 
-adminPageStart('اعضای روم', 'rooms');
+adminPageStart('اعضای روم ' . $room['name'], 'rooms', false, '<a class="btn btn-primary" href="admin-assign-user.php">' . icon('plus') . 'افزودن عضو</a>');
 ?>
 <div class="card">
-    <div class="card-header">
-        <h2>اعضای روم <?php echo sanitize($room['name']); ?></h2>
-        <a class="btn btn-primary" href="admin-assign-user.php">+ افزودن عضو</a>
-    </div>
     <div class="table-wrap">
         <table>
             <thead>

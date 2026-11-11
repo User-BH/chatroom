@@ -31,7 +31,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 adminPageStart('تغییر رمز عبور', 'password', true);
 ?>
 <div class="card">
-    <h2>تغییر رمز عبور ادمین</h2>
     <form method="POST" autocomplete="off">
         <?php echo csrfField(); ?>
         <div class="form-group">

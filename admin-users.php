@@ -43,13 +43,9 @@ $stmt->bindValue(':offset', ($page - 1) * ADMIN_USERS_PER_PAGE, PDO::PARAM_INT);
 $stmt->execute();
 $users = $stmt->fetchAll();
 
-adminPageStart('کاربران', 'users');
+adminPageStart('کاربران', 'users', false, '<a class="btn btn-primary" href="admin-create-user.php">' . icon('plus') . 'کاربر جدید</a>');
 ?>
 <div class="card">
-    <div class="card-header">
-        <h2>کاربران</h2>
-        <a class="btn btn-primary" href="admin-create-user.php">+ کاربر جدید</a>
-    </div>
     <form method="GET" class="filters">
         <div class="form-group">
             <label for="q">جست‌وجو در نام یا نام کاربری</label>
@@ -58,17 +54,17 @@ adminPageStart('کاربران', 'users');
         <button type="submit" class="btn btn-secondary">جست‌وجو</button>
     </form>
     <div class="table-wrap">
-        <table>
+        <table class="responsive">
             <thead>
                 <tr><th>نام</th><th>نام کاربری</th><th>روم‌ها</th><th>آخرین فعالیت</th><th>وضعیت</th><th></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($users as $u): ?>
                 <tr>
-                    <td><?php echo sanitize($u['name']); ?></td>
-                    <td class="ltr"><?php echo sanitize($u['username']); ?></td>
-                    <td><?php echo (int)$u['room_count']; ?></td>
-                    <td class="ltr"><?php echo $u['last_seen'] ? sanitize($u['last_seen']) : '-'; ?></td>
+                    <td class="cell-main"><div class="person"><div class="avatar sm" style="background:<?php echo sanitize(getAvatarColor($u['name'])); ?>"><?php echo sanitize(getInitials($u['name'])); ?></div><?php echo sanitize($u['name']); ?></div></td>
+                    <td class="ltr" data-label="نام کاربری"><?php echo sanitize($u['username']); ?></td>
+                    <td data-label="روم‌ها"><?php echo (int)$u['room_count']; ?></td>
+                    <td class="ltr" data-label="آخرین فعالیت"><?php echo $u['last_seen'] ? sanitize($u['last_seen']) : '-'; ?></td>
                     <td>
                         <?php if ($u['is_active']): ?>
                             <span class="badge badge-active">فعال</span>
@@ -76,7 +72,7 @@ adminPageStart('کاربران', 'users');
                             <span class="badge badge-inactive">غیرفعال</span>
                         <?php endif; ?>
                     </td>
-                    <td><a class="btn btn-secondary btn-small" href="admin-user-edit.php?id=<?php echo (int)$u['id']; ?>">ویرایش</a></td>
+                    <td class="actions-cell"><a class="btn btn-secondary btn-small" href="admin-user-edit.php?id=<?php echo (int)$u['id']; ?>">ویرایش</a></td>
                 </tr>
                 <?php endforeach; ?>
                 <?php if (!$users): ?>

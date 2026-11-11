@@ -219,8 +219,23 @@ function getRoomList($userId) {
         ORDER BY last_message_id DESC, r.id DESC
     ");
     $stmt->execute([':u1' => $userId, ':u2' => $userId, ':u3' => $userId, ':u4' => $userId]);
+    $rows = $stmt->fetchAll();
 
-    return array_map(function ($row) {
+    // آخرین پیام هر روم برای پیش‌نمایش در فهرست
+    $last = [];
+    $ids = array_filter(array_map('intval', array_column($rows, 'last_message_id')));
+    if ($ids) {
+        $lastRows = getDB()->query("
+            SELECT m.id, m.message, m.message_type, m.file_name, m.created_at, m.user_id, u.name AS sender_name
+            FROM messages m JOIN users u ON u.id = m.user_id
+            WHERE m.id IN (" . implode(',', $ids) . ")
+        ")->fetchAll();
+        foreach ($lastRows as $row) {
+            $last[(int)$row['id']] = $row;
+        }
+    }
+
+    return array_map(function ($row) use ($last, $userId) {
         $name = $row['type'] === 'direct' ? ($row['peer_name'] ?? 'گفتگوی خصوصی') : $row['name'];
         return [
             'id' => (int)$row['id'],
@@ -230,9 +245,33 @@ function getRoomList($userId) {
             'color' => getAvatarColor($name),
             'role' => $row['role'],
             'unread' => (int)$row['unread'],
-            'mentions' => (int)$row['mentions']
+            'mentions' => (int)$row['mentions'],
+            'last' => isset($last[(int)$row['last_message_id']]) ? lastMessagePreview($last[(int)$row['last_message_id']], $userId, $row['type']) : null
         ];
-    }, $stmt->fetchAll());
+    }, $rows);
+}
+
+/**
+ * پیش‌نمایش کوتاه آخرین پیام برای فهرست روم‌ها
+ * @param array $row
+ * @param int $viewerId
+ * @param string $roomType
+ * @return array
+ */
+function lastMessagePreview(array $row, $viewerId, $roomType) {
+    $labels = ['image' => '🖼 تصویر', 'voice' => '🎤 پیام صوتی', 'file' => '📎 ' . (string)$row['file_name']];
+    $text = $row['message'] !== '' ? $row['message'] : ($labels[$row['message_type']] ?? '');
+    $sender = null;
+    if ((int)$row['user_id'] === (int)$viewerId) {
+        $sender = 'شما';
+    } elseif ($roomType !== 'direct') {
+        $sender = $row['sender_name'];
+    }
+    return [
+        'text' => mb_substr(preg_replace('/\s+/u', ' ', $text), 0, 80, 'UTF-8'),
+        'sender' => $sender,
+        'time' => $row['created_at']
+    ];
 }
 
 /**

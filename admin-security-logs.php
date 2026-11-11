@@ -84,7 +84,6 @@ $actions = $db->query("SELECT DISTINCT action FROM security_logs ORDER BY action
 adminPageStart('لاگ امنیتی', 'logs');
 ?>
 <div class="card">
-    <h2>لاگ امنیتی</h2>
     <form method="GET" class="filters">
         <div class="form-group">
             <label for="action">رویداد</label>

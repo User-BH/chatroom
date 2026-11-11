@@ -11,6 +11,7 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/includes/chat.php';
+require_once __DIR__ . '/includes/ui.php';
 
 // هش ساختگی برای نام‌های کاربری ناموجود تا زمان پاسخ، وجود حساب را لو ندهد
 const DUMMY_PASSWORD_HASH = '$2y$12$fae45vreC3u6c1.VACgOauSqitf15ard7/g0qub7mHY0EzviIGnye';
@@ -752,8 +753,8 @@ function getInitials($name) {
  */
 function getAvatarColor($name) {
     $colors = [
-        '#3390ec', '#4fae4e', '#e17076', '#eaa700',
-        '#7b79e0', '#e47d57', '#00a9c7', '#9078c9'
+        '#e17076', '#5fae4e', '#4b97d6', '#9a86e0',
+        '#e0699f', '#e88b56', '#2aa3b8', '#c0912b'
     ];
     $index = abs(crc32($name)) % count($colors);
     return $colors[$index];
@@ -1105,46 +1106,50 @@ function renderFlash() {
 }
 
 /**
- * لینک‌های نوار پنل مدیریت
+ * منوی کناری پنل مدیریت
  * @param string $active
  * @return string
  */
 function adminNavLinks($active = '') {
     $links = [
-        'dashboard' => ['admin.php', 'داشبورد'],
-        'users' => ['admin-users.php', 'کاربران'],
-        'rooms' => ['admin-rooms.php', 'روم‌ها'],
-        'assign' => ['admin-assign-user.php', 'تخصیص کاربر'],
-        'logs' => ['admin-security-logs.php', 'لاگ امنیتی'],
-        'password' => ['admin-change-password.php', 'تغییر رمز'],
+        'dashboard' => ['admin.php', 'داشبورد', 'home'],
+        'users' => ['admin-users.php', 'کاربران', 'users'],
+        'rooms' => ['admin-rooms.php', 'روم‌ها', 'hash'],
+        'assign' => ['admin-assign-user.php', 'تخصیص کاربر', 'plus'],
+        'logs' => ['admin-security-logs.php', 'لاگ امنیتی', 'list'],
     ];
-    $html = '<div class="navbar-links" style="flex-wrap:wrap">';
+    $html = '<nav class="adm-nav" aria-label="پنل مدیریت"><div class="adm-brand">' . brandMark() . 'پنل مدیریت</div>';
     foreach ($links as $key => $link) {
-        $html .= '<a href="' . $link[0] . '"' . ($key === $active ? ' class="active"' : '') . '>' . $link[1] . '</a>';
+        $html .= '<a class="adm-link' . ($key === $active ? ' active' : '') . '" href="' . $link[0] . '"'
+            . ($key === $active ? ' aria-current="page"' : '') . '>' . icon($link[2]) . $link[1] . '</a>';
     }
-    return $html . adminLogoutForm() . '</div>';
+    return $html . '<div class="adm-spacer"></div>'
+        . '<button type="button" class="adm-link" data-theme-toggle>' . icon('monitor', 'theme-icon system')
+        . icon('sun', 'theme-icon light') . icon('moon', 'theme-icon dark') . 'تغییر تم</button>'
+        . '<a class="adm-link' . ($active === 'password' ? ' active' : '') . '" href="admin-change-password.php">' . icon('key') . 'تغییر رمز</a>'
+        . adminLogoutForm() . '</nav><div class="nav-scrim" data-nav-close></div>';
 }
 
 /**
- * شروع مشترک صفحات جدید پنل مدیریت
+ * شروع مشترک صفحات پنل مدیریت
  * @param string $title
  * @param string $active
  * @param bool $narrow
+ * @param string $actions دکمه‌های کنار عنوان (HTML امن)
  */
-function adminPageStart($title, $active, $narrow = false) {
-    echo '<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-        . '<title>' . sanitize($title) . ' | ' . sanitize(SITE_NAME) . '</title>'
-        . '<link rel="stylesheet" href="assets/css/fonts.css"><link rel="stylesheet" href="assets/css/admin.css">'
-        . '</head><body><nav class="navbar"><h1>پنل مدیریت</h1>' . adminNavLinks($active) . '</nav>'
-        . '<div class="container' . ($narrow ? ' narrow' : '') . '">' . renderFlash();
+function adminPageStart($title, $active, $narrow = false, $actions = '') {
+    echo pageHead($title), '<body class="admin-body">', adminNavLinks($active),
+        '<main class="adm-main', ($narrow ? ' narrow' : ''), '"><div class="adm-content">',
+        '<div class="adm-top"><button type="button" class="icon-btn menu-toggle" data-nav-toggle aria-label="منو">', icon('menu'), '</button>',
+        '<div class="adm-title"><div class="crumbs">پنل مدیریت</div><h1>', sanitize($title), '</h1></div>', $actions, '</div>',
+        renderFlash();
 }
 
 /**
- * پایان مشترک صفحات جدید پنل مدیریت
+ * پایان مشترک صفحات پنل مدیریت
  */
 function adminPageEnd() {
-    echo '</div></body></html>';
+    echo '</div></main><script src="assets/js/admin.js?v=' . UI_VERSION . '" defer></script></body></html>';
 }
 
 /**
@@ -1233,10 +1238,8 @@ function changeOwnPassword($type, $accountId, $current, $new, $confirm) {
  * @return string
  */
 function adminLogoutForm() {
-    return '<form method="POST" action="admin-logout.php" style="display:inline;margin:0">'
-        . csrfField()
-        . '<button type="submit" style="background:none;border:none;color:rgba(255,255,255,0.8);font:inherit;font-size:0.9rem;padding:8px 16px;cursor:pointer">خروج</button>'
-        . '</form>';
+    return '<form method="POST" action="admin-logout.php">' . csrfField()
+        . '<button type="submit" class="adm-link">' . icon('logout') . 'خروج</button></form>';
 }
 
 // ==============================================

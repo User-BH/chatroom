@@ -60,10 +60,10 @@ foreach (['assets/', 'assets/fonts/', 'assets/js/'] as $path) {
     $r = $anon->req('GET', $path);
     check("/$path فهرست فایل نشان نمی‌دهد", $r['status'] === 403 || $r['status'] === 404, (string)$r['status']);
 }
-check('مسیر جعلی PHP اجرا نمی‌شود', $anon->req('GET', 'assets/css/admin.css/x.php')['status'] === 404);
+check('مسیر جعلی PHP اجرا نمی‌شود', $anon->req('GET', 'assets/css/app.css/x.php')['status'] === 404);
 
 section('مسیرهای مجاز');
-foreach (['index.php', 'login.php', 'admin-login.php', 'assets/css/fonts.css', 'assets/css/admin.css', 'assets/js/chat-app.js', 'assets/fonts/Vazirmatn-Regular.woff2'] as $path) {
+foreach (['index.php', 'login.php', 'admin-login.php', 'assets/css/fonts.css', 'assets/css/app.css', 'assets/js/chat-app.js', 'assets/fonts/Vazirmatn-Regular.woff2'] as $path) {
     $r = $anon->req('GET', $path);
     check("/$path باز می‌شود", $r['status'] === 200, (string)$r['status']);
 }

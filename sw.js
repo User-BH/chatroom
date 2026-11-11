@@ -6,13 +6,15 @@
  */
 'use strict';
 
-const CACHE_NAME = 'chatroom-static-v3';
+const CACHE_NAME = 'chatroom-static-v4';
 
 const STATIC_FILES = [
     'offline.html',
     'manifest.webmanifest',
     'assets/css/fonts.css',
+    'assets/css/app.css',
     'assets/css/chat.css',
+    'assets/js/theme.js',
     'assets/js/chat-app.js',
     'assets/images/icon-192.png',
     'assets/images/icon-512.png',

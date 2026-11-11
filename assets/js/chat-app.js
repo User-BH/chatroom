@@ -42,7 +42,9 @@
         mentionMatches: [],
         mentionIndex: 0,
         leaving: false,
-        loadToken: 0
+        loadToken: 0,
+        roomFilter: 'all',
+        roomQuery: ''
     };
 
     const sync = { source: null, pollTimer: null, sseRetryTimer: null, sseFailures: 0, inFlight: false, generation: 0 };
@@ -62,11 +64,74 @@
         return node;
     }
 
+    const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+    /** اعداد لاتین به فارسی؛ فقط برای نمایش */
+    function fa(value) {
+        return String(value).replace(/[0-9]/g, function (digit) { return FA_DIGITS[digit]; });
+    }
+
     function formatSize(bytes) {
         if (bytes === null || bytes === undefined) return '';
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1048576) return (bytes / 1024).toFixed(0) + ' KB';
-        return (bytes / 1048576).toFixed(1) + ' MB';
+        if (bytes < 1024) return fa(bytes) + ' بایت';
+        if (bytes < 1048576) return fa((bytes / 1024).toFixed(0)) + ' کیلوبایت';
+        return fa((bytes / 1048576).toFixed(1)).replace('.', '٫') + ' مگابایت';
+    }
+
+    const ICON_PATHS = {
+        check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+        checks: 'M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z',
+        file: 'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z',
+        pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+        clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z'
+    };
+
+    function svgIcon(name) {
+        const svgNs = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNs, 'svg');
+        svg.setAttribute('class', 'i');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(svgNs, 'path');
+        path.setAttribute('d', ICON_PATHS[name]);
+        svg.appendChild(path);
+        return svg;
+    }
+
+    /** زمان سرور به صورت «Y-m-d H:i:s» و به وقت تهران است */
+    function parseServerTime(value) {
+        const date = new Date(String(value).replace(' ', 'T'));
+        return isNaN(date) ? new Date() : date;
+    }
+
+    function sameDay(a, b) {
+        return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    }
+
+    function dayLabel(date) {
+        const today = new Date();
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        if (sameDay(date, today)) return 'امروز';
+        if (sameDay(date, yesterday)) return 'دیروز';
+        try {
+            return new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+        } catch (error) {
+            return fa(date.toLocaleDateString());
+        }
+    }
+
+    function listTime(value) {
+        const date = parseServerTime(value);
+        const now = new Date();
+        if (sameDay(date, now)) {
+            return fa(String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'));
+        }
+        if (sameDay(date, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'دیروز';
+        try {
+            return new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'short' }).format(date);
+        } catch (error) {
+            return fa(date.toLocaleDateString());
+        }
     }
 
     function showToast(message) {
@@ -121,26 +186,59 @@
 
     // ---------- نوار کناری ----------
 
+    function roomMatchesFilter(room) {
+        if (state.roomFilter !== 'all' && room.type !== state.roomFilter) return false;
+        return state.roomQuery === '' || room.name.toLowerCase().indexOf(state.roomQuery) !== -1;
+    }
+
+    function buildRoomItem(room) {
+        const item = el('button', 'room' + (room.id === state.roomId ? ' active' : ''));
+        item.type = 'button';
+        item.dataset.roomId = room.id;
+        if (room.id === state.roomId) item.setAttribute('aria-current', 'true');
+
+        const avatar = el('div', 'avatar', room.initials);
+        avatar.style.background = room.color;
+        item.appendChild(avatar);
+
+        const body = el('div', 'room-body');
+        const top = el('div', 'room-top');
+        top.appendChild(el('span', 'room-name', room.name));
+        if (room.last) top.appendChild(el('span', 'room-time', listTime(room.last.time)));
+        body.appendChild(top);
+
+        const bottom = el('div', 'room-bottom');
+        const last = el('span', 'room-last');
+        if (room.last) {
+            if (room.last.sender) last.appendChild(el('b', null, room.last.sender + ': '));
+            appendTextWithMentions(last, room.last.text);
+        } else {
+            last.textContent = room.type === 'direct' ? 'گفتگوی خصوصی' : 'هنوز پیامی نیست';
+        }
+        bottom.appendChild(last);
+        if (room.mentions > 0) bottom.appendChild(el('span', 'count mention', '@'));
+        if (room.unread > 0 && room.id !== state.roomId) bottom.appendChild(el('span', 'count', room.unread > 99 ? '+۹۹' : fa(room.unread)));
+        body.appendChild(bottom);
+        item.appendChild(body);
+
+        item.addEventListener('click', function () {
+            openRoomView();
+            if (room.id !== state.roomId) switchRoom(room.id, true);
+        });
+        return item;
+    }
+
     function renderRooms() {
         const list = $('roomList');
         list.textContent = '';
         let totalUnread = 0;
         state.rooms.forEach(function (room) {
             if (room.id !== state.roomId) totalUnread += room.unread;
-            const item = el('button', 'room-item' + (room.id === state.roomId ? ' active' : ''));
-            item.type = 'button';
-            const avatar = el('div', 'room-item-avatar' + (room.type === 'direct' ? ' direct' : ''), room.initials);
-            avatar.style.background = room.color;
-            item.appendChild(avatar);
-            item.appendChild(el('div', 'room-item-name', room.name));
-            if (room.mentions > 0) item.appendChild(el('span', 'badge mention', '@'));
-            if (room.unread > 0) item.appendChild(el('span', 'badge', room.unread > 99 ? '99+' : room.unread));
-            item.addEventListener('click', function () {
-                closeSidebar();
-                if (room.id !== state.roomId) switchRoom(room.id, true);
-            });
-            list.appendChild(item);
+            if (roomMatchesFilter(room)) list.appendChild(buildRoomItem(room));
         });
+        if (!list.firstChild) {
+            list.appendChild(el('div', 'rooms-empty', state.roomQuery ? 'گفتگویی با این نام پیدا نشد.' : 'گفتگویی در این دسته نیست.'));
+        }
 
         const current = state.rooms.find(function (room) { return room.id === state.roomId; });
         if (current) {
@@ -148,18 +246,19 @@
             const avatar = $('roomAvatar');
             avatar.textContent = current.initials;
             avatar.style.background = current.color;
-            document.title = (totalUnread > 0 ? '(' + totalUnread + ') ' : '') + current.name + ' - ' + siteName;
+            document.title = (totalUnread > 0 ? '(' + fa(totalUnread) + ') ' : '') + current.name + ' - ' + siteName;
         }
     }
 
-    function openSidebar() { $('sidebar').classList.add('open'); }
-    function closeSidebar() { $('sidebar').classList.remove('open'); }
+    // در موبایل فهرست گفتگوها و خود گفتگو جدا نمایش داده می‌شوند
+    function openRoomView() { document.body.classList.add('room-open'); }
+    function showRoomList() { document.body.classList.remove('room-open'); }
 
     function updateOnlineCount(count) {
         if (state.roomType === 'direct') {
             $('roomStatus').textContent = count > 1 ? 'آنلاین' : 'گفتگوی خصوصی';
         } else {
-            $('roomStatus').textContent = count + ' آنلاین از ' + state.memberCount + ' عضو';
+            $('roomStatus').textContent = fa(state.memberCount) + ' عضو، ' + fa(count) + ' آنلاین';
         }
     }
 
@@ -199,7 +298,7 @@
         state.atLatest = !data.has_newer;
         state.cursor = data.cursor;
         state.rooms = data.rooms;
-        input.placeholder = state.muted ? 'شما در این روم ساکت شده‌اید' : 'پیام خود را بنویسید...';
+        input.placeholder = state.muted ? 'شما در این روم ساکت شده‌اید' : 'پیام بنویسید…';
         renderRooms();
         renderPinned();
         updateOnlineCount(data.online_count);
@@ -238,6 +337,7 @@
             result.data.messages.forEach(upsertMessage);
             renderPendingQueue();
             updateEmptyState();
+            regroup();
             refreshTicks();
 
             if (aroundId) {
@@ -271,6 +371,7 @@
             if (token !== state.loadToken || !result.success) return;
             state.hasOlder = result.data.has_older;
             result.data.messages.forEach(upsertMessage);
+            regroup();
             refreshTicks();
             messagesEl.scrollTop += messagesEl.scrollHeight - previousHeight;
         } catch (error) {
@@ -326,16 +427,12 @@
             const link = el('a', 'message-file');
             link.href = msg.file_url;
             link.addEventListener('click', function (event) { event.stopPropagation(); });
-            const svgNs = 'http://www.w3.org/2000/svg';
-            const svg = document.createElementNS(svgNs, 'svg');
-            svg.setAttribute('viewBox', '0 0 24 24');
-            const path = document.createElementNS(svgNs, 'path');
-            path.setAttribute('d', 'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z');
-            svg.appendChild(path);
-            link.appendChild(svg);
+            const iconBox = el('span', 'file-icon');
+            iconBox.appendChild(svgIcon('file'));
+            link.appendChild(iconBox);
             const info = el('div');
-            info.appendChild(el('div', null, msg.file_name));
-            info.appendChild(el('div', 'message-file-size', formatSize(msg.file_size)));
+            info.appendChild(el('b', null, msg.file_name));
+            info.appendChild(el('span', 'message-file-size', formatSize(msg.file_size)));
             link.appendChild(info);
             bubble.appendChild(link);
         }
@@ -351,6 +448,15 @@
     function buildMessageElement(msg) {
         const row = el('div', 'message ' + (msg.is_mine ? 'outgoing' : 'incoming') + (msg.mentions_me ? ' mentioned' : ''));
         row.dataset.id = msg.id;
+        row.dataset.sender = msg.user_id;
+
+        // در گروه، کنار پیام دیگران آواتار فرستنده می‌آید
+        if (!msg.is_mine && state.roomType !== 'direct') {
+            const avatar = el('div', 'avatar sm', msg.initials);
+            avatar.style.background = msg.avatar_color;
+            avatar.title = msg.sender_name;
+            row.appendChild(avatar);
+        }
 
         const bubble = el('div', 'message-bubble');
         bubble.addEventListener('click', function (event) { showContextMenu(event, msg.id); });
@@ -383,7 +489,7 @@
         if (msg.reactions.length > 0) {
             const reactions = el('div', 'reactions');
             msg.reactions.forEach(function (reaction) {
-                const chip = el('button', 'reaction-chip' + (reaction.mine ? ' mine' : ''), reaction.emoji + ' ' + reaction.count);
+                const chip = el('button', 'reaction-chip' + (reaction.mine ? ' mine' : ''), reaction.emoji + ' ' + fa(reaction.count));
                 chip.type = 'button';
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
@@ -395,14 +501,39 @@
         }
 
         const time = el('div', 'message-time');
-        if (msg.is_pinned) time.appendChild(el('span', null, '📌'));
-        if (msg.is_edited) time.appendChild(el('span', null, 'ویرایش شده'));
-        time.appendChild(el('span', null, msg.time));
+        if (msg.is_pinned) time.appendChild(svgIcon('pin'));
+        if (msg.is_edited) time.appendChild(el('span', null, 'ویرایش‌شده ·'));
+        time.appendChild(el('span', null, fa(msg.time)));
         if (msg.is_mine) time.appendChild(el('span', 'tick'));
         bubble.appendChild(time);
 
         row.appendChild(bubble);
         return row;
+    }
+
+    /**
+     * جداکننده روز و گروه‌بندی پیام‌های پشت‌سرهم یک فرستنده
+     * پس از هر تغییر گروهی در فهرست پیام‌ها صدا زده می‌شود
+     */
+    function regroup() {
+        messagesEl.querySelectorAll('.day').forEach(function (node) { node.remove(); });
+        let previous = null;
+        let previousDate = null;
+        messagesEl.querySelectorAll('.message').forEach(function (row) {
+            const msg = state.messages.get(Number(row.dataset.id));
+            const date = msg ? parseServerTime(msg.full_time) : new Date();
+            if (!previousDate || !sameDay(previousDate, date)) {
+                messagesEl.insertBefore(el('div', 'day', dayLabel(date)), row);
+                previous = null;
+            }
+            const same = previous !== null
+                && previous.dataset.sender === row.dataset.sender
+                && previous.classList.contains('outgoing') === row.classList.contains('outgoing')
+                && date - previousDate < 5 * 60 * 1000;
+            row.classList.toggle('same', same);
+            previous = row;
+            previousDate = date;
+        });
     }
 
     /** پیام را در جای درست بر اساس شناسه قرار می‌دهد یا جایگزین می‌کند */
@@ -431,6 +562,7 @@
         const row = messagesEl.querySelector('.message[data-id="' + id + '"]');
         if (row) row.remove();
         updateEmptyState();
+        regroup();
     }
 
     /** وضعیت ارسال پیام‌های خودم از روی نشانگر سایر اعضا */
@@ -440,18 +572,20 @@
             const tick = row.querySelector('.tick');
             if (!tick) return;
             if (receipts === null || receipts.length === 0) {
-                tick.textContent = '✓';
+                tick.replaceChildren(svgIcon('check'));
                 tick.className = 'tick';
-                tick.title = '';
+                tick.title = 'ارسال شد';
                 return;
             }
             const id = Number(row.dataset.id);
             const delivered = receipts.filter(function (r) { return r.delivered >= id; }).length;
             const read = receipts.filter(function (r) { return r.read >= id; }).length;
             const allRead = read === receipts.length;
-            tick.textContent = delivered === receipts.length ? '✓✓' : '✓';
+            tick.replaceChildren(svgIcon(delivered === receipts.length ? 'checks' : 'check'));
             tick.className = 'tick' + (allRead ? ' read' : '');
-            tick.title = receipts.length > 1 ? 'خوانده‌شده توسط ' + read + ' از ' + receipts.length : (allRead ? 'خوانده شد' : '');
+            tick.title = receipts.length > 1
+                ? 'خوانده‌شده توسط ' + fa(read) + ' از ' + fa(receipts.length)
+                : (allRead ? 'خوانده شد' : (delivered ? 'تحویل شد' : 'ارسال شد'));
         });
     }
 
@@ -508,6 +642,7 @@
             upsertMessage(msg);
         });
         payload.deleted_ids.forEach(removeMessage);
+        regroup();
 
         if (payload.pinned) {
             state.pinned = payload.pinned;
@@ -661,12 +796,14 @@
     function buildPendingElement(item) {
         const row = el('div', 'message outgoing pending');
         row.dataset.token = item.token;
+        row.dataset.sender = userId;
         const bubble = el('div', 'message-bubble');
         const text = el('div', 'message-text');
         appendTextWithMentions(text, item.message);
         bubble.appendChild(text);
         const time = el('div', 'message-time');
         time.appendChild(el('span', null, 'در صف ارسال'));
+        time.appendChild(svgIcon('clock'));
         bubble.appendChild(time);
         row.appendChild(bubble);
         return row;
@@ -677,6 +814,7 @@
         readQueue().filter(function (item) { return item.room_id === state.roomId; }).forEach(function (item) {
             messagesEl.appendChild(buildPendingElement(item));
         });
+        regroup();
     }
 
     function removeFromQueue(token) {
@@ -684,6 +822,7 @@
         const row = messagesEl.querySelector('.message.pending[data-token="' + token + '"]');
         if (row) row.remove();
         updateEmptyState();
+        regroup();
     }
 
     async function flushQueue() {
@@ -742,9 +881,11 @@
         messagesEl.appendChild(buildPendingElement(item));
         const emptyNote = messagesEl.querySelector('.empty-room');
         if (emptyNote) emptyNote.remove();
+        regroup();
 
         input.value = '';
         input.style.height = 'auto';
+        syncComposerState();
         cancelComposerMode();
         hideMentions();
         scrollToBottom();
@@ -759,6 +900,7 @@
                 input.value = '';
                 input.style.height = 'auto';
                 cancelComposerMode();
+                syncComposerState();
             } else {
                 showToast(result.message);
             }
@@ -781,7 +923,13 @@
         if (wasEditing) {
             input.value = '';
             input.style.height = 'auto';
+            syncComposerState();
         }
+    }
+
+    /** دکمه میکروفن وقتی متنی نیست، دکمه ارسال وقتی متن نوشته شده */
+    function syncComposerState() {
+        $('composer').classList.toggle('has-text', input.value.trim() !== '');
     }
 
     // ---------- منوی پیام ----------
@@ -796,7 +944,7 @@
         $('menuEdit').hidden = !msg.can_edit;
         $('menuDelete').hidden = !msg.can_delete;
         $('menuPin').hidden = !msg.can_pin;
-        $('menuPin').textContent = msg.is_pinned ? 'برداشتن سنجاق' : 'سنجاق';
+        $('menuPinLabel').textContent = msg.is_pinned ? 'برداشتن سنجاق' : 'سنجاق';
         $('menuCopy').hidden = !msg.message;
 
         contextMenu.classList.add('active');
@@ -1060,7 +1208,7 @@
             result.data.results.forEach(function (item) {
                 const button = el('button', 'search-result');
                 button.type = 'button';
-                button.appendChild(el('div', 'search-result-meta', item.sender_name + ' · ' + item.time));
+                button.appendChild(el('div', 'search-result-meta', item.sender_name + ' · ' + listTime(item.time)));
                 button.appendChild(el('div', 'search-result-text', item.text));
                 button.addEventListener('click', function () { jumpToMessage(item.id); });
                 results.appendChild(button);
@@ -1102,7 +1250,7 @@
         const result = await postAction('start_direct.php', { user_id: contactId });
         if (result && result.success) {
             $('contactsModal').hidden = true;
-            closeSidebar();
+            openRoomView();
             switchRoom(result.data.room_id, true);
         }
     }
@@ -1124,7 +1272,6 @@
         if (event.key === 'Escape') {
             hideContextMenu();
             hideMentions();
-            closeSidebar();
             $('contactsModal').hidden = true;
             if (state.replyTo || state.editing) cancelComposerMode();
         }
@@ -1132,9 +1279,21 @@
 
     $('sendBtn').addEventListener('click', submitComposer);
     $('composerBarClose').addEventListener('click', cancelComposerMode);
-    $('menuBtn').addEventListener('click', openSidebar);
-    $('sidebarBackdrop').addEventListener('click', closeSidebar);
+    $('backBtn').addEventListener('click', showRoomList);
     $('searchBtn').addEventListener('click', openSearch);
+
+    $('roomSearch').addEventListener('input', function () {
+        state.roomQuery = this.value.trim().toLowerCase();
+        renderRooms();
+    });
+
+    $('roomFilter').addEventListener('click', function (event) {
+        const button = event.target.closest('[data-filter]');
+        if (!button) return;
+        state.roomFilter = button.dataset.filter;
+        this.querySelectorAll('[data-filter]').forEach(function (b) { b.classList.toggle('on', b === button); });
+        renderRooms();
+    });
     $('searchClose').addEventListener('click', closeSearch);
     $('newChatBtn').addEventListener('click', openContacts);
     $('contactsClose').addEventListener('click', function () { $('contactsModal').hidden = true; });
@@ -1229,7 +1388,8 @@
 
     input.addEventListener('input', function () {
         this.style.height = 'auto';
-        this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+        this.style.height = Math.min(this.scrollHeight, 140) + 'px';
+        syncComposerState();
         updateMentions();
     });
 

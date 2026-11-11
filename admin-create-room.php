@@ -63,189 +63,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 ?>
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ایجاد روم جدید | <?php echo SITE_NAME; ?></title>
-    <link rel="stylesheet" href="assets/css/fonts.css">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            font-family: 'Vazirmatn', Tahoma, sans-serif;
-            background: #f5f5f5;
-            min-height: 100vh;
-        }
-
-        .navbar {
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-            color: white;
-            padding: 16px 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .navbar h1 { font-size: 1.3rem; font-weight: 600; }
-
-        .navbar-links { display: flex; gap: 16px; align-items: center; }
-
-        .navbar-links a {
-            color: rgba(255,255,255,0.8);
-            text-decoration: none;
-            font-size: 0.9rem;
-            padding: 8px 16px;
-            border-radius: 8px;
-            transition: all 0.3s;
-        }
-
-        .navbar-links a:hover { background: rgba(255,255,255,0.1); color: white; }
-        .navbar-links a.active { background: rgba(233, 69, 96, 0.8); color: white; }
-
-        .container { max-width: 600px; margin: 40px auto; padding: 0 20px; }
-
-        .card {
-            background: white;
-            border-radius: 16px;
-            padding: 30px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-        }
-
-        .card h2 {
-            font-size: 1.2rem;
-            margin-bottom: 24px;
-            color: #333;
-        }
-
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        .form-group label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: 500;
-            color: #333;
-        }
-
-        .form-group input,
-        .form-group textarea {
-            width: 100%;
-            padding: 12px 16px;
-            border: 2px solid #e0e0e0;
-            border-radius: 10px;
-            font-family: inherit;
-            font-size: 1rem;
-            transition: border-color 0.3s;
-        }
-
-        .form-group textarea {
-            min-height: 100px;
-            resize: vertical;
-        }
-
-        .form-group input:focus,
-        .form-group textarea:focus {
-            outline: none;
-            border-color: #e94560;
-        }
-
-        .checkbox-group {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .checkbox-group input[type="checkbox"] {
-            width: 20px;
-            height: 20px;
-        }
-
-        .btn {
-            display: inline-block;
-            padding: 14px 28px;
-            border: none;
-            border-radius: 10px;
-            font-family: inherit;
-            font-size: 1rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-
-        .btn-primary {
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            color: white;
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 15px rgba(233, 69, 96, 0.3);
-        }
-
-        .alert {
-            padding: 14px 18px;
-            border-radius: 10px;
-            margin-bottom: 20px;
-            font-size: 0.9rem;
-        }
-
-        .alert-error {
-            background: #ffebee;
-            color: #c62828;
-            border: 1px solid #ffcdd2;
-        }
-
-        .alert-success {
-            background: #e8f5e9;
-            color: #2e7d32;
-            border: 1px solid #c8e6c9;
-        }
-    </style>
-</head>
-<body>
-    <nav class="navbar">
-        <h1>پنل مدیریت</h1>
-        <?php echo adminNavLinks('rooms'); ?>
-    </nav>
-
-    <div class="container">
-        <div class="card">
-            <h2>ایجاد روم جدید</h2>
-
-            <?php if ($error): ?>
-                <div class="alert alert-error"><?php echo sanitize($error); ?></div>
-            <?php endif; ?>
-
-            <?php if ($success): ?>
-                <div class="alert alert-success"><?php echo sanitize($success); ?></div>
-            <?php endif; ?>
-
-            <form method="POST">
-                <?php echo csrfField(); ?>
-
-                <div class="form-group">
-                    <label>نام روم</label>
-                    <input type="text" name="name" required placeholder="مثال: گروه توسعه‌دهندگان">
-                </div>
-
-                <div class="form-group">
-                    <label>توضیحات (اختیاری)</label>
-                    <textarea name="description" placeholder="توضیحات روم..."></textarea>
-                </div>
-
-                <div class="form-group">
-                    <div class="checkbox-group">
-                        <input type="checkbox" name="is_active" id="is_active" checked>
-                        <label for="is_active" style="margin: 0;">روم فعال باشد</label>
-                    </div>
-                </div>
-
-                <button type="submit" class="btn btn-primary">ایجاد روم</button>
-            </form>
+<?php adminPageStart('روم جدید', 'rooms', true); ?>
+<div class="card">
+    <?php if ($error): ?>
+        <div class="alert alert-error"><?php echo sanitize($error); ?></div>
+    <?php endif; ?>
+    <?php if ($success): ?>
+        <div class="alert alert-success"><?php echo sanitize($success); ?></div>
+    <?php endif; ?>
+    <form method="POST">
+        <?php echo csrfField(); ?>
+        <div class="form-group">
+            <label for="name">نام روم</label>
+            <input type="text" id="name" name="name" required maxlength="100" placeholder="مثال: تیم فنی">
         </div>
-    </div>
-</body>
-</html>
+        <div class="form-group">
+            <label for="description">توضیحات (اختیاری)</label>
+            <textarea id="description" name="description" maxlength="2000"></textarea>
+        </div>
+        <div class="form-group checkbox-group">
+            <input type="checkbox" name="is_active" id="is_active" checked>
+            <label for="is_active">روم فعال باشد</label>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ایجاد روم</button>
+            <a class="btn btn-secondary" href="admin-rooms.php">انصراف</a>
+        </div>
+    </form>
+</div>
+<?php adminPageEnd(); ?>

@@ -38,34 +38,30 @@ if ($invite && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 ?>
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>دعوت به روم | <?php echo sanitize(SITE_NAME); ?></title>
-    <link rel="stylesheet" href="assets/css/fonts.css">
-    <link rel="stylesheet" href="assets/css/admin.css">
-</head>
+<?php echo pageHead('دعوت به روم'); ?>
 <body>
-    <nav class="navbar">
-        <h1>دعوت به روم</h1>
-        <div class="navbar-links"><a href="chat.php">بازگشت به چت</a></div>
-    </nav>
-    <div class="container narrow">
-        <div class="card">
-            <?php if ($error): ?>
-                <div class="alert alert-error"><?php echo sanitize($error); ?></div>
-            <?php endif; ?>
+<main class="auth-page">
+    <div class="auth-tools"><?php echo themeToggle(); ?></div>
+    <div class="auth-card">
+        <div class="auth-brand">
+            <div class="brand-mark"><?php echo icon('link'); ?></div>
+            <h1>دعوت به روم</h1>
             <?php if ($invite): ?>
-                <h2>پیوستن به روم <?php echo sanitize($invite['room_name']); ?></h2>
-                <form method="POST">
-                    <?php echo csrfField(); ?>
-                    <input type="hidden" name="token" value="<?php echo sanitize($token); ?>">
-                    <button type="submit" class="btn btn-primary">عضو می‌شوم</button>
-                </form>
+                <p>شما به روم «<?php echo sanitize($invite['room_name']); ?>» دعوت شده‌اید.</p>
             <?php endif; ?>
         </div>
+        <?php if ($error): ?>
+            <div class="alert alert-error"><?php echo icon('shield'); ?><span><?php echo sanitize($error); ?></span></div>
+        <?php endif; ?>
+        <?php if ($invite): ?>
+            <form method="POST">
+                <?php echo csrfField(); ?>
+                <input type="hidden" name="token" value="<?php echo sanitize($token); ?>">
+                <button type="submit" class="btn btn-primary btn-block">عضو می‌شوم</button>
+            </form>
+        <?php endif; ?>
+        <div class="auth-foot"><a href="chat.php">بازگشت به چت</a></div>
     </div>
+</main>
 </body>
 </html>

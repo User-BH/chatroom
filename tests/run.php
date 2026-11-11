@@ -653,7 +653,12 @@ $pivot = $older['messages'][10]['id'];
 $r = $henry->api('GET', "get_messages.php?room_id=11&last_id=0&around_id=$pivot");
 check('around_id پیام هدف را برمی‌گرداند', in_array($pivot, array_column($r['json']['data']['messages'], 'id'), true) && $r['json']['data']['has_newer'] === true);
 $r = $henry->api('GET', 'get_messages.php?room_id=10&last_id=0&before_id=' . $pivot);
-check('before_id از روم دیگر پیامی نمی‌آورد', strpos($r['body'], 'OLD-') === false);
+check('before_id از روم دیگر پیامی نمی‌آورد', strpos(json_encode($r['json']['data']['messages'] ?? [], JSON_UNESCAPED_UNICODE), 'OLD-') === false);
+$r = $ivy->api('GET', 'get_messages.php?last_id=0');
+check('پیش‌نمایش آخرین پیام فقط برای روم‌های خود کاربر است', strpos($r['body'], 'OLD-') === false && in_array(10, array_column($r['json']['data']['rooms'] ?? [], 'id'), true));
+$r = $henry->api('GET', 'get_messages.php?room_id=10&last_id=0');
+$side = array_column($r['json']['data']['rooms'] ?? [], 'last', 'id')[11] ?? null;
+check('پیش‌نمایش آخرین پیام روم دیگر خود کاربر می‌آید', ($side['text'] ?? '') === 'OLD-120' && ($side['sender'] ?? '') === 'شما', json_encode($side, JSON_UNESCAPED_UNICODE));
 
 section('واکنش');
 $reactMsg = (int)$henry->api('POST', 'send_message.php', ['room_id' => 10, 'message' => 'برای واکنش'])['json']['data']['message_id'];
