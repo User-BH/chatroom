@@ -12,6 +12,8 @@ sudo bash deploy/install-ubuntu.sh --domain chat.example.ir --admin admin
 - Nginx و MySQL 8.0 از مخزن خود Ubuntu نصب می‌شوند. برای آینه داخلی: `--mirror http://mirror.arvancloud.ir/ubuntu`
 - PHP 8.5 از سورس رسمی php.net ساخته و با هش منتشرشده بررسی می‌شود (بدون SQLite). مخزن PPA لازم نیست.
 - اگر گواهی ندارید، یک CA داخلی ساخته می‌شود. فایل `http://دامنه/chatroom-ca.crt` را یک بار روی هر دستگاه نصب کنید. گواهی خودتان: `--tls-cert fullchain.pem --tls-key privkey.pem`
+- گواهی داخلی ۸۲۵ روز اعتبار دارد و cron روزانه آن را ۳۰ روز پیش از انقضا با همان CA تمدید می‌کند؛ لازم نیست چیزی دوباره روی دستگاه‌ها نصب شود.
+- گواهی خودتان خودکار تمدید نمی‌شود. از ۳۰ روز پیش از انقضا هر روز در syslog و `/var/log/chatroom/cron.log` هشدار ثبت می‌شود. برای تعویض، نصب‌کننده را با `--tls-cert` و `--tls-key` تازه اجرا کنید؛ اجرای بدون این دو گزینه، گواهی فعلی را نگه می‌دارد.
 - تنظیمات و رمز دیتابیس در `/etc/chatroom/config.php` (بیرون از webroot)، فایل‌ها در `/var/lib/chatroom/uploads`، پشتیبان روزانه در `/var/backups/chatroom`.
 - پاکسازی پیام و پشتیبان با cron روزانه اجرا می‌شود.
 - توضیحات کد از فایل‌های JS و CSS نسخه نصب‌شده حذف می‌شود.
@@ -33,6 +35,8 @@ sudo chatroom admin-password USERNAME     # ساخت ادمین یا تغییر 
 sudo chatroom admin-2fa-reset USERNAME    # غیرفعال کردن ورود دومرحله‌ای ادمینی که گوشی‌اش را گم کرده
 sudo chatroom backup                      # پشتیبان دستی
 sudo chatroom restore ARCHIVE.tar.gz --yes
+sudo chatroom tls-status                  # نوع گواهی، نام‌ها و تاریخ انقضا
+sudo chatroom tls-renew --force           # تمدید فوری گواهی داخلی
 ```
 
 ## امکانات

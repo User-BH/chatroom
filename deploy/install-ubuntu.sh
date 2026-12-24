@@ -7,6 +7,7 @@
 # - Nginx و MySQL از مخزن Ubuntu (یا آینه داخلی با --mirror)
 # - PHP 8.5 از سورس رسمی php.net ساخته می‌شود (بدون SQLite)
 # - گواهی TLS: گواهی خودتان با --tls-cert/--tls-key، وگرنه CA داخلی ساخته می‌شود
+#   گواهی داخلی خودکار تمدید می‌شود؛ گواهی خودتان در اجرای دوباره حفظ می‌شود
 # - اجرای دوباره همین دستور برنامه را به‌روز می‌کند (پشتیبان، کپی، مایگریشن)
 #
 # نصب بدون اینترنت:
@@ -404,69 +405,18 @@ run_migrations() {
 # TLS و Nginx
 # ---------------------------------------------------------------------
 
-is_ip() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+# منطق گواهی در یک اسکریپت جداست چون cron تمدید هم از همان استفاده می‌کند
+TLS_TOOL=/usr/local/sbin/chatroom-tls
 
 setup_tls() {
-    install -d -m 750 "$CONF_DIR/tls"
+    log "گواهی HTTPS"
+    install -m 750 "$SRC_DIR/deploy/chatroom-tls.sh" "$TLS_TOOL"
     if [ -n "$TLS_CERT" ]; then
-        [ -f "$TLS_CERT" ] && [ -f "$TLS_KEY" ] || die "فایل گواهی یا کلید پیدا نشد."
-        install -m 644 "$TLS_CERT" "$CONF_DIR/tls/fullchain.pem"
-        install -m 600 "$TLS_KEY" "$CONF_DIR/tls/privkey.pem"
-        return
+        "$TLS_TOOL" import "$TLS_CERT" "$TLS_KEY"
+    else
+        # shellcheck disable=SC2086
+        "$TLS_TOOL" issue "$DOMAIN" ${EXTRA_NAMES//,/ }
     fi
-    if [ -f "$CONF_DIR/tls/fullchain.pem" ] && [ -f "$CONF_DIR/tls/ca.crt" ]; then
-        return
-    fi
-    log "ساخت CA داخلی و گواهی برای $DOMAIN"
-    local san="" name
-    for name in $DOMAIN ${EXTRA_NAMES//,/ }; do
-        if is_ip "$name"; then san="$san,IP:$name"; else san="$san,DNS:$name"; fi
-    done
-    san="${san#,}"
-    (
-        cd "$CONF_DIR/tls"
-        umask 077
-        # شروع اعتبار یک روز عقب‌تر است تا ساعت کمی عقب گوشی یا کامپیوتر کاربر خطا ندهد
-        local start ca_end server_end work
-        start="$(date -u -d '1 day ago' +%Y%m%d%H%M%SZ)"
-        ca_end="$(date -u -d '+10 years' +%Y%m%d%H%M%SZ)"
-        server_end="$(date -u -d '+825 days' +%Y%m%d%H%M%SZ)"
-        work="$(mktemp -d)"
-        : > "$work/index.txt"
-        openssl rand -hex 16 > "$work/serial"
-        cat > "$work/ca.cnf" <<EOF
-[ ca ]
-default_ca = local
-[ local ]
-database = $work/index.txt
-serial = $work/serial
-new_certs_dir = $work
-default_md = sha256
-policy = any
-unique_subject = no
-[ any ]
-commonName = supplied
-[ ca_ext ]
-basicConstraints = critical, CA:TRUE
-keyUsage = critical, keyCertSign, cRLSign
-subjectKeyIdentifier = hash
-[ server_ext ]
-basicConstraints = CA:FALSE
-keyUsage = critical, digitalSignature, keyEncipherment
-extendedKeyUsage = serverAuth
-subjectAltName = $san
-authorityKeyIdentifier = keyid
-EOF
-        openssl req -new -nodes -newkey rsa:3072 -subj "/CN=Chatroom Local CA" -keyout ca.key -out "$work/ca.csr" >/dev/null 2>&1
-        openssl ca -batch -notext -config "$work/ca.cnf" -selfsign -keyfile ca.key -extensions ca_ext \
-            -startdate "$start" -enddate "$ca_end" -in "$work/ca.csr" -out ca.crt >/dev/null 2>&1
-        openssl req -new -nodes -newkey rsa:2048 -subj "/CN=$DOMAIN" -keyout privkey.pem -out "$work/server.csr" >/dev/null 2>&1
-        openssl ca -batch -notext -config "$work/ca.cnf" -cert ca.crt -keyfile ca.key -extensions server_ext \
-            -startdate "$start" -enddate "$server_end" -in "$work/server.csr" -out server.crt >/dev/null 2>&1
-        cat server.crt ca.crt > fullchain.pem
-        rm -rf "$work"
-        chmod 644 ca.crt fullchain.pem server.crt
-    )
 }
 
 configure_nginx() {
@@ -484,7 +434,7 @@ configure_nginx() {
     if dpkg --compare-versions "$nginx_version" lt 1.25.1; then
         sed -i -e 's#^\(\s*\)listen 443 ssl;#\1listen 443 ssl http2;#' -e '/^\s*http2 on;/d' "$conf"
     fi
-    if [ -f "$CONF_DIR/tls/ca.crt" ] && [ -z "$TLS_CERT" ]; then
+    if "$TLS_TOOL" is-internal; then
         # دستگاه‌ها گواهی CA داخلی را از همین آدرس می‌گیرند؛ پوشه tls فقط برای root است
         install -m 644 "$CONF_DIR/tls/ca.crt" "$DATA_DIR/public/chatroom-ca.crt"
         sed -i "0,/    return 301 https:\/\/\$host\$request_uri;/s##    location = /chatroom-ca.crt {\n        alias $DATA_DIR/public/chatroom-ca.crt;\n        default_type application/x-x509-ca-cert;\n    }\n    location / {\n        return 301 https://\$host\$request_uri;\n    }#" "$conf"
@@ -501,7 +451,7 @@ configure_nginx() {
 install_tools() {
     cat > /usr/local/sbin/chatroom <<EOF
 #!/bin/sh
-# ابزار مدیریت: chatroom admin-password USER | admin-2fa-reset USER | migrate | backup | restore FILE --yes | cleanup
+# ابزار مدیریت: chatroom admin-password USER | admin-2fa-reset USER | migrate | backup | restore FILE --yes | cleanup | tls-status | tls-renew
 export CHATROOM_CONFIG_FILE=$CONF_DIR/config.php
 command="\$1"
 [ -n "\$command" ] && shift
@@ -512,22 +462,29 @@ case "\$command" in
         exec $PHP_BIN $APP_DIR/scripts/backup.php "\${1:-$BACKUP_DIR}" --keep=14 ;;
     migrate|restore)
         CHATROOM_DB_USER=root CHATROOM_DB_PASS= exec $PHP_BIN $APP_DIR/scripts/\$command.php "\$@" ;;
+    tls-status|tls-renew)
+        exec $TLS_TOOL "\${command#tls-}" "\$@" ;;
     *)
-        echo "Usage: chatroom admin-password USER | admin-2fa-reset USER | migrate | backup [DIR] | restore FILE --yes | cleanup" >&2
+        echo "Usage: chatroom admin-password USER | admin-2fa-reset USER | migrate | backup [DIR] | restore FILE --yes | cleanup | tls-status | tls-renew [--force]" >&2
         exit 1 ;;
 esac
 EOF
     chmod 750 /usr/local/sbin/chatroom
 
     cat > /etc/cron.d/chatroom <<EOF
-# نگهداری پیام و پشتیبان روزانه چت‌روم
+# نگهداری پیام، پشتیبان و تمدید گواهی روزانه چت‌روم
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CHATROOM_CONFIG_FILE=$CONF_DIR/config.php
 15 3 * * * www-data $PHP_BIN $APP_DIR/scripts/cleanup.php >> $LOG_DIR/cron.log 2>&1
 45 3 * * * root $PHP_BIN $APP_DIR/scripts/backup.php $BACKUP_DIR --keep=14 >> $LOG_DIR/cron.log 2>&1
+15 4 * * * root $TLS_TOOL renew >> $LOG_DIR/cron.log 2>&1
 EOF
     chmod 644 /etc/cron.d/chatroom
+    # اگر root زودتر این فایل را بسازد، cleanup با کاربر www-data نمی‌تواند در آن بنویسد و اجرا نمی‌شود
+    touch "$LOG_DIR/cron.log"
+    chown www-data:www-data "$LOG_DIR/cron.log"
+    chmod 640 "$LOG_DIR/cron.log"
 
     cat > /etc/logrotate.d/chatroom <<EOF
 $LOG_DIR/*.log {
@@ -602,6 +559,11 @@ fi
 [ -z "$EXTRA_NAMES" ] || [[ "$EXTRA_NAMES" =~ ^[A-Za-z0-9.,-]+$ ]] || die "نام‌های اضافه نامعتبر است."
 [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]] || die "نام دیتابیس نامعتبر است."
 [ -f "$SRC_DIR/chat.php" ] && [ -f "$SRC_DIR/database.sql" ] || die "اسکریپت باید از داخل پوشه برنامه اجرا شود."
+[ -z "$TLS_CERT$TLS_KEY" ] || { [ -n "$TLS_CERT" ] && [ -n "$TLS_KEY" ]; } || die "--tls-cert و --tls-key باید با هم داده شوند."
+# گواهی اشتباه پیش از هر تغییری در سرور معلوم شود
+if [ -n "$TLS_CERT" ] && command -v openssl >/dev/null 2>&1; then
+    bash "$SRC_DIR/deploy/chatroom-tls.sh" check "$TLS_CERT" "$TLS_KEY"
+fi
 
 UPGRADE=0
 [ -f "$CONF_DIR/config.php" ] && UPGRADE=1
@@ -637,9 +599,9 @@ cat <<EOF
   تنظیمات:       $CONF_DIR/config.php
   فایل‌ها:        $DATA_DIR/uploads
   پشتیبان روزانه: $BACKUP_DIR
-  ابزار مدیریت:  sudo chatroom (admin-password, admin-2fa-reset, backup, restore, migrate)
+  ابزار مدیریت:  sudo chatroom (admin-password, admin-2fa-reset, backup, restore, migrate, tls-status, tls-renew)
 EOF
-if [ -f "$CONF_DIR/tls/ca.crt" ] && [ -z "$TLS_CERT" ]; then
+if "$TLS_TOOL" is-internal; then
     cat <<EOF
 
   گواهی CA داخلی را یک بار روی هر دستگاه نصب کنید تا مرورگر هشدار ندهد:
