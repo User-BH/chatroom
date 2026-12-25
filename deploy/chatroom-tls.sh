@@ -54,13 +54,35 @@ is_internal() {
         && openssl verify -no_check_time -no-CApath -no-CAstore -CAfile "$CA_CERT" "$CERT" >/dev/null 2>&1
 }
 
+pair_matches() {
+    local public
+    [ -f "$1" ] && [ -f "$2" ] || return 1
+    public="$(openssl x509 -in "$1" -noout -pubkey 2>/dev/null)" || return 1
+    [ "$public" = "$(openssl pkey -in "$2" -passin pass: -pubout 2>/dev/null)" ]
+}
+
 check_pair() {
-    local cert="$1" key="$2" cert_pub key_pub
+    local cert="$1" key="$2"
     [ -f "$cert" ] && [ -f "$key" ] || die "فایل گواهی یا کلید پیدا نشد."
-    cert_pub="$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" || die "فایل گواهی معتبر نیست: $cert"
-    key_pub="$(openssl pkey -in "$key" -passin pass: -pubout 2>/dev/null)" || die "فایل کلید معتبر نیست یا رمز دارد: $key"
-    [ "$cert_pub" = "$key_pub" ] || die "کلید با گواهی جور نیست."
+    openssl x509 -in "$cert" -noout >/dev/null 2>&1 || die "فایل گواهی معتبر نیست: $cert"
+    openssl pkey -in "$key" -passin pass: -noout >/dev/null 2>&1 || die "فایل کلید معتبر نیست یا رمز دارد: $key"
+    pair_matches "$cert" "$key" || die "کلید با گواهی جور نیست."
     ! expires_within "$cert" 0 || die "گواهی منقضی شده است ($(end_date "$cert"))."
+}
+
+# جایگزینی گواهی و کلید آماده‌شده در WORK؛ اگر یکی منتقل نشود، جفت قبلی برمی‌گردد
+# قطع ناگهانی بین دو mv را cmd_issue و cmd_renew با pair_matches تشخیص می‌دهند
+install_pair() {
+    check_pair "$WORK/fullchain.pem" "$WORK/privkey.pem"
+    chmod 644 "$WORK/fullchain.pem"
+    chmod 600 "$WORK/privkey.pem"
+    [ ! -f "$KEY" ] || cp -p "$KEY" "$WORK/previous.key"
+    if ! mv "$WORK/privkey.pem" "$KEY" || ! mv "$WORK/fullchain.pem" "$CERT"; then
+        if [ -f "$WORK/previous.key" ]; then mv "$WORK/previous.key" "$KEY"; else rm -f "$KEY"; fi
+        die "نصب گواهی ناموفق بود؛ گواهی قبلی حفظ شد."
+    fi
+    rm -rf "$WORK"
+    WORK=""
 }
 
 reload_nginx() {
@@ -133,18 +155,15 @@ issue_certificate() {
         || die "صدور گواهی ناموفق بود."
     cat "$WORK/server.crt" "$CA_CERT" > "$WORK/fullchain.pem"
     # گواهی قبلی تا وقتی گواهی تازه کامل بررسی نشده سر جایش می‌ماند
-    check_pair "$WORK/fullchain.pem" "$WORK/privkey.pem"
-    chmod 644 "$WORK/fullchain.pem"
-    mv "$WORK/privkey.pem" "$KEY"
-    mv "$WORK/fullchain.pem" "$CERT"
-    rm -rf "$WORK" "$TLS_DIR/server.crt"
-    WORK=""
+    install_pair
 }
 
 warn_expiry() {
     if is_internal; then
         ! expires_within "$CA_CERT" "$CA_WARN_DAYS" \
             || warn "CA داخلی در $(end_date "$CA_CERT") منقضی می‌شود. CA تازه باید روی همه دستگاه‌ها نصب شود."
+    elif ! pair_matches "$CERT" "$KEY"; then
+        warn "کلید با گواهی HTTPS جور نیست. گواهی را دوباره با --tls-cert و --tls-key نصب کنید."
     elif expires_within "$CERT" 0; then
         warn "گواهی HTTPS منقضی شده است ($(end_date "$CERT")). گواهی تازه را با --tls-cert و --tls-key نصب کنید."
     elif expires_within "$CERT" "$RENEW_DAYS"; then
@@ -177,7 +196,7 @@ cmd_issue() {
     for entry in "${names[@]}"; do
         [[ " ${current[*]-} " == *" $entry "* ]] || missing=1
     done
-    if [ -f "$CERT" ] && [ -f "$KEY" ] && [ "$missing" -eq 0 ] && ! expires_within "$CERT" "$RENEW_DAYS"; then
+    if pair_matches "$CERT" "$KEY" && [ "$missing" -eq 0 ] && ! expires_within "$CERT" "$RENEW_DAYS"; then
         warn_expiry
         return
     fi
@@ -192,15 +211,17 @@ cmd_import() {
     [ $# -eq 2 ] || die "گواهی و کلید هر دو لازم است."
     check_pair "$1" "$2"
     install -d -m 750 "$TLS_DIR"
-    # ممکن است همان فایل‌های نصب‌شده داده شده باشند
-    [ "$1" -ef "$CERT" ] || install -m 644 "$1" "$CERT"
-    [ "$2" -ef "$KEY" ] || install -m 600 "$2" "$KEY"
+    umask 077
+    WORK="$(mktemp -d "$TLS_DIR/.work.XXXXXX")"
+    cat "$1" > "$WORK/fullchain.pem"
+    cat "$2" > "$WORK/privkey.pem"
+    install_pair
     warn_expiry
 }
 
 cmd_renew() {
     [ -f "$CERT" ] || die "گواهی در $TLS_DIR نیست."
-    if is_internal && { [ "${1:-}" = "--force" ] || expires_within "$CERT" "$RENEW_DAYS"; }; then
+    if is_internal && { [ "${1:-}" = "--force" ] || expires_within "$CERT" "$RENEW_DAYS" || ! pair_matches "$CERT" "$KEY"; }; then
         issue_certificate "$(cert_names "$CERT" | paste -sd,)"
         echo "$(date '+%F %T') گواهی داخلی تمدید شد؛ اعتبار تا $(end_date "$CERT")"
         reload_nginx || die "گواهی تمدید شد ولی Nginx دوباره بارگذاری نشد."

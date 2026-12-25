@@ -9,17 +9,20 @@ trap 'rm -rf "$WORK"' EXIT
 PASS=0
 FAIL=0
 OUT=""
+LAST=""
 
 section() {
+    OUT=""
+    LAST=""
     printf '\n%s\n' "$1"
     export CHATROOM_TLS_DIR="$WORK/$2"
     T="$CHATROOM_TLS_DIR"
 }
-tls() { OUT="$(bash "$ROOT/deploy/chatroom-tls.sh" "$@" 2>&1)"; }
+tls() { LAST="$*"; OUT="$(bash "$ROOT/deploy/chatroom-tls.sh" "$@" 2>&1)"; }
 check() {
     local name="$1"; shift
     if "$@"; then PASS=$((PASS + 1)); echo "  PASS  $name"
-    else FAIL=$((FAIL + 1)); echo "  FAIL  $name"; echo "        $OUT"; fi
+    else FAIL=$((FAIL + 1)); echo "  FAIL  $name"; echo "        خروجی آخرین دستور (${LAST:-هیچ}): $OUT"; fi
 }
 not() { ! "$@"; }
 print() { sha256sum < "$T/$1"; }
@@ -116,6 +119,29 @@ tls import "$WORK/good.crt" "$WORK/good.key"
 check 'با وجود CA قبلی هم داخلی شمرده نمی‌شود' not tls is-internal
 tls issue chat.test
 check 'اجرای بعدی گواهی شما را نگه می‌دارد' cmp -s "$WORK/good.crt" "$T/fullchain.pem"
+
+section 'قطع یا خطا وسط نصب گواهی' interrupted
+tls issue chat.test
+echo keep > "$T/server.crt"
+tls renew --force
+check 'فایل دیگری در پوشه حذف نمی‌شود' test -f "$T/server.crt"
+cp "$WORK/other.key" "$T/privkey.pem"
+tls renew
+check 'renew جفت ناجور را ترمیم می‌کند' key_matches
+cp "$WORK/other.key" "$T/privkey.pem"
+tls issue chat.test
+check 'issue جفت ناجور را ترمیم می‌کند' key_matches
+# mv ساختگی که فقط انتقال گواهی را ناموفق می‌کند
+mkdir "$WORK/bin"
+printf '#!/bin/sh\ncase "$2" in */fullchain.pem) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$WORK/bin/mv"
+chmod +x "$WORK/bin/mv"
+before="$(print fullchain.pem)$(print privkey.pem)"
+PATH="$WORK/bin:$PATH" tls renew --force
+check 'شکست نصب خطا می‌دهد' test $? -ne 0
+check 'renew ناموفق جفت قبلی را نگه می‌دارد' test "$(print fullchain.pem)$(print privkey.pem)" = "$before"
+PATH="$WORK/bin:$PATH" tls import "$WORK/good.crt" "$WORK/good.key"
+check 'import ناموفق جفت قبلی را نگه می‌دارد' test "$(print fullchain.pem)$(print privkey.pem)" = "$before"
+check 'فایل موقت نمانده است' no_leftovers
 
 section 'کلید CA در دسترس نیست' nokey
 CHATROOM_TLS_DAYS=10 tls issue chat.test
