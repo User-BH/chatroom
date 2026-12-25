@@ -34,7 +34,12 @@ jobs:
         run: docker compose run --rm tests sh -c "find . -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null"
 
       - name: Check shell scripts
-        run: bash -n deploy/install-ubuntu.sh
+        run: |
+          bash -n deploy/install-ubuntu.sh
+          bash -n deploy/chatroom-tls.sh
+
+      - name: HTTPS certificate tests
+        run: bash tests/tls.sh
 
       - name: Served JS still parses after stripping comments
         run: |
